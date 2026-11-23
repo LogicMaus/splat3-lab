@@ -1,0 +1,829 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Splatoon 3 Weapon Range &amp; Damage Chart</title>
+<meta name="description" content="Every Splatoon 3 multiplayer weapon's range, damage falloff and shots-to-splat at each distance, plus a 1v1 face-off simulator. Built from the game's parameter data.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Rubik:wght@500;700;900&display=swap" rel="stylesheet">
+<style>
+:root{
+  /* neutral greys like the game's menus; colour is only used to carry meaning */
+  --bg:#222225; --bg2:#2b2b2f; --panel:#3a3a3e; --panel2:#2b2b2f; --line:#57575d;
+  --text:#f5f5f7; --muted:#c0c0c8; --ink:#0c0c0e; --well:#1b1b1e; --welltext:#c0c0c8;
+  --lime:#c8f02e; --tab:#5b3df5; --a:#ff9a3d; --b:#6aa3ff; --trade:#e9e9ee; --none:#3b3b40;
+  /* hits to splat: red = fewest hits, cooling to grey = many */
+  --k1:#ff5a4d; --k2:#ff9a3d; --k3:#ffd23d; --k4:#b6e04a; --k5:#4cc9a0; --k6:#4f8cff; --k7:#85858f;
+  --radius:14px;
+}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--text);font-family:Rubik,system-ui,-apple-system,"Segoe UI",sans-serif;font-weight:500;-webkit-font-smoothing:antialiased}
+body{background:var(--bg)}
+a{color:var(--lime)}
+button,select,input{font:inherit;color:inherit}
+.wrap{max-width:1180px;margin:0 auto;padding:0 14px 60px}
+
+/* ---------- header ---------- */
+header.hero{position:relative;padding:26px 0 18px;overflow:hidden}
+.hero h1{font-weight:900;font-size:clamp(28px,6vw,52px);line-height:.95;margin:0;letter-spacing:-.5px;text-transform:uppercase;}
+.hero h1 .y{color:var(--text)}
+.hero h1 .p{color:var(--muted)}
+.hero p{color:var(--muted);max-width:720px;margin:14px 0 0;line-height:1.45}
+.ver{display:inline-block;background:var(--panel);color:var(--text);font-weight:700;border-radius:8px;padding:3px 10px;font-size:13px;margin-bottom:8px}
+.splat{position:absolute;pointer-events:none;opacity:.9;z-index:-1}
+
+/* ---------- tabs ---------- */
+.tabs{display:flex;gap:8px;margin:10px 0 14px;flex-wrap:wrap}
+.tab{border:0;background:var(--panel);padding:10px 16px;border-radius:999px;font-weight:700;cursor:pointer;color:var(--muted)}
+.tab[aria-selected=true]{background:var(--lime);color:#1a1530;box-shadow:3px 3px 0 var(--tab)}
+
+/* ---------- controls ---------- */
+.panel{background:var(--panel);border-radius:var(--radius);padding:12px;border:1px solid var(--line)}
+.controls{display:grid;gap:10px}
+.row-ctrl{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.search{flex:1 1 220px;background:var(--bg2);border:1px solid var(--line);border-radius:12px;padding:10px 12px}
+.seg{display:inline-flex;background:var(--bg2);border-radius:12px;padding:3px;border:1px solid var(--line)}
+.seg button{border:0;background:transparent;padding:7px 11px;border-radius:9px;cursor:pointer;color:var(--muted);font-weight:700;font-size:14px}
+.seg button[aria-pressed=true]{background:var(--tab);color:#fff}
+select.sel{background:var(--bg2);border:1px solid var(--line);border-radius:12px;padding:9px 10px}
+.chips{display:flex;gap:6px;flex-wrap:wrap}
+.chip{border:1px solid var(--line);background:var(--bg2);border-radius:999px;padding:6px 11px;font-size:13px;cursor:pointer;color:var(--muted);display:inline-flex;align-items:center;gap:6px}
+.chip[aria-pressed=true]{color:#fff;border-color:transparent;background:var(--panel2)}
+.chip .dot{width:9px;height:9px;border-radius:50%}
+.marker-ctl{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.marker-ctl input[type=range]{flex:1 1 200px;accent-color:var(--lime)}
+.marker-val{font-weight:900;color:var(--lime);min-width:110px}
+.lbl{font-size:12px;color:var(--muted);text-transform:uppercase;letter-spacing:.08em;font-weight:700}
+
+
+/* ---------- legend ---------- */
+.legend{display:flex;gap:10px;flex-wrap:wrap;margin:12px 2px;font-size:13px;color:var(--muted);align-items:center}
+.legend span.sw{display:inline-block;width:22px;height:10px;border-radius:4px;margin-right:5px;vertical-align:middle}
+
+/* ---------- table ---------- */
+.table{margin-top:6px}
+.scale{display:grid;grid-template-columns:var(--labelw) 1fr var(--readw);gap:10px;position:sticky;top:0;z-index:5;background:var(--bg);padding:8px 0 6px}
+.scale .axis{position:relative;height:18px;font-size:11px;color:var(--muted)}
+.scale .axis span{position:absolute;transform:translateX(-50%);white-space:nowrap}
+:root{--labelw:minmax(170px,28%);--readw:100px}
+.wrow{display:grid;grid-template-columns:var(--labelw) 1fr var(--readw);gap:10px;align-items:center;padding:5px 0;border-bottom:1px dashed rgba(255,255,255,.06)}
+.wrow:hover{background:rgba(255,255,255,.025)}
+.wlabel{display:flex;align-items:center;gap:8px;min-width:0;cursor:pointer;border:0;background:none;text-align:left;padding:0}
+.ico{width:34px;height:34px;flex:0 0 34px;border-radius:10px;display:grid;place-items:center;font-weight:900;font-size:12px;color:#1a1530;overflow:hidden}
+.ico img{width:100%;height:100%;object-fit:contain}
+.dlg .ico{width:56px;height:56px;flex-basis:56px;border-radius:14px}
+.wlabel .nm{min-width:0}
+.wlabel .nm b{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;font-weight:700;overflow:hidden;font-size:14px;line-height:1.15}
+.wlabel .nm small{display:block;color:var(--muted);font-size:11.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.track{position:relative;height:22px;border-radius:7px;background-color:rgba(255,255,255,.04);touch-action:pan-y;cursor:crosshair}
+.track .grid{position:absolute;inset:0;border-radius:7px;pointer-events:none}
+.seg-b{position:absolute;top:3px;bottom:3px;}
+.seg-b:first-of-type{border-radius:6px 0 0 6px}
+.track .end{position:absolute;top:-1px;bottom:-1px;width:3px;border-radius:2px;background:#fff;opacity:.9;pointer-events:none}
+.track .mk{position:absolute;top:-6px;bottom:-6px;width:2px;background:var(--lime);box-shadow:0 0 6px var(--lime);pointer-events:none}
+.track .ghost{position:absolute;top:8px;height:6px;border-radius:3px;background:repeating-linear-gradient(90deg,rgba(255,255,255,.35) 0 4px,transparent 4px 8px);pointer-events:none}
+.tracks{display:flex;flex-direction:column;gap:4px}
+.wlabel .nm{flex:1}
+.mlist{display:flex;flex-direction:column;gap:4px;align-items:flex-end;flex:0 0 auto}
+.mtag{height:22px;display:flex;align-items:center;font-size:10.5px;font-weight:700;color:var(--muted);background:rgba(255,255,255,.06);padding:0 6px;border-radius:5px;white-space:nowrap}
+.mtag.slim{height:15px}
+.track.slim{height:15px}
+.track.slim .seg-b{top:2px;bottom:2px}
+.read{font-size:12px;text-align:right;line-height:1.15;display:flex;flex-direction:column;gap:4px}
+.rl{height:22px;display:flex;align-items:center;justify-content:flex-end;gap:4px;white-space:nowrap}
+.rl.slim{height:15px}
+.rl{font-variant-numeric:tabular-nums}
+.rv{font-weight:900;font-size:13px;color:var(--text);width:42px;flex:0 0 42px;text-align:right;padding-right:0}
+.dv{display:inline-flex;gap:4px;align-items:center;justify-content:flex-end;width:92px;flex:0 0 92px}
+.dv b{min-width:40px;text-align:right}
+.dv .k{min-width:46px;text-align:left}
+#table[data-show=range] .dv,#table[data-show=dmg] .rv{display:none}
+.read b{font-weight:900;font-size:13px}
+.read .k{font-size:11px;color:var(--muted)}
+.empty{padding:30px;text-align:center;color:var(--muted)}
+.tip{position:fixed;z-index:50;pointer-events:none;background:#111113;border:1px solid var(--line);border-radius:10px;padding:8px 10px;font-size:12.5px;line-height:1.35;box-shadow:0 8px 24px rgba(0,0,0,.5);max-width:240px;display:none}
+.tip b{color:var(--lime)}
+
+/* ---------- dialog ---------- */
+dialog{border:0;padding:0;background:transparent;color:var(--text);max-width:min(860px,96vw);width:100%}
+dialog::backdrop{background:rgba(0,0,0,.75);backdrop-filter:blur(2px)}
+.dlg{background:var(--panel);border-radius:22px;border:1px solid var(--line);padding:16px;position:relative;overflow:hidden}
+.dlg h2{margin:0;font-weight:900;font-size:24px}
+.dlg .x{position:absolute;top:10px;right:10px;border:0;background:var(--panel2);border-radius:50%;width:36px;height:36px;cursor:pointer;font-size:18px}
+.stats{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px;margin:12px 0}
+.stat{background:var(--bg2);border-radius:12px;padding:9px 10px}
+.stat .v{font-weight:900;font-size:18px}
+.stat .l{font-size:11.5px;color:var(--muted)}
+.bands{display:flex;flex-wrap:wrap;gap:4px 14px;margin:6px 0}
+.band{display:flex;gap:8px;align-items:center;font-size:13.5px}
+.band .sw{width:14px;height:14px;border-radius:4px;flex:0 0 14px}
+.note{font-size:13px;color:var(--muted);background:var(--bg2);border-left:3px solid var(--lime);padding:8px 10px;border-radius:8px;margin:8px 0}
+.chart{width:100%;height:auto;display:block;background:var(--bg2);border-radius:12px;margin-top:6px}
+.chart text.axt{font-weight:700;fill:var(--muted);letter-spacing:.04em}
+.chart text{fill:var(--muted);font-size:12px;font-family:inherit}
+@media (max-width:560px){.chart text{font-size:19px}}
+.modetabs{display:flex;gap:6px;flex-wrap:wrap;margin-top:10px}
+h3{margin:16px 0 4px;font-size:15px;text-transform:uppercase;letter-spacing:.06em;color:var(--lime)}
+
+/* ---------- face-off ---------- */
+.vs-badge{align-self:center;font-weight:900;font-size:34px;color:#1a1530;background:var(--trade);border-radius:50%;width:70px;height:70px;display:grid;place-items:center;transform:rotate(-8deg);box-shadow:4px 4px 0 var(--tab)}
+.small{font-size:12.5px;color:var(--muted)}
+
+:root{--vsb:var(--b)}
+.vs-pick{display:grid;grid-template-columns:1fr auto 1fr;gap:10px;align-items:center}
+.pick{background:var(--panel);border-radius:var(--radius);padding:10px;border:2px solid var(--line);display:flex;gap:10px;align-items:center;min-width:0}
+.pick.a{border-color:var(--a)} .pick.b{border-color:var(--vsb)}
+.pick label{display:grid;gap:3px;flex:1;min-width:0}
+.pick label span{font-size:11px;color:var(--muted);font-weight:700;text-transform:uppercase;letter-spacing:.06em}
+.pick select{width:100%;font-size:15px}
+.pick-ico .ico{width:46px;height:46px;flex-basis:46px;border-radius:12px}
+button.vs-badge{border:0;cursor:pointer;width:58px;height:58px;font-size:26px}
+.vs-legend{display:flex;gap:12px;flex-wrap:wrap;margin:12px 2px 6px;font-size:13px;color:var(--muted);align-items:center}
+.vs-legend i{display:inline-block;width:18px;height:10px;border-radius:3px;margin-right:5px;vertical-align:middle}
+.vcard{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);padding:10px 12px;margin-top:8px}
+.vc-title{font-weight:700;margin-bottom:4px;font-size:14px;display:flex;flex-direction:column;align-items:flex-start}
+.vc-title .vsx{font-size:11px;line-height:1;color:var(--muted);margin:2px 0 2px 8px;font-family:var(--display, inherit)}
+.strips{display:grid;gap:2px;margin-top:4px}
+.smarks{position:relative;height:13px;font-size:10.5px;font-weight:700;color:var(--muted);font-variant-numeric:tabular-nums}
+.smarks span{position:absolute;bottom:0;transform:translateX(-50%);line-height:12px;white-space:nowrap}
+.smarks span::after{content:'';position:absolute;left:50%;bottom:-3px;width:1px;height:3px;background:var(--muted)}
+.sbar{position:relative;height:14px;border-radius:5px;background:var(--well);overflow:hidden}
+.sbar i{position:absolute;top:0;bottom:0}
+.saxis{position:relative;height:14px;font-size:10px;color:var(--muted);opacity:.7}
+.saxis span{position:absolute;transform:translateX(-50%)}
+.saxis span:first-child{transform:none}
+.ka{color:var(--a)} .kb{color:var(--vsb)}
+footer p{margin:0 0 10px} footer ul.method{margin:0 0 12px;padding-left:18px} footer ul.method li{margin:3px 0} footer code{font-size:11.5px;color:var(--text)} footer b{color:var(--text)}
+footer{margin-top:40px;color:var(--muted);font-size:12.5px;line-height:1.55;border-top:1px solid var(--line);padding-top:16px}
+details.method{margin-top:14px}
+details.method summary{cursor:pointer;font-weight:700;color:var(--text)}
+details.method li{margin:4px 0}
+@media (max-width:560px){
+  :root{--labelw:150px;--readw:42px}
+  .wrow,.scale{gap:6px}
+  .rv{width:42px;flex-basis:42px;font-size:12px}
+  .dv{width:42px;flex-basis:42px}
+  .dv b{min-width:0}
+  .mtag{font-size:9.5px;padding:0 4px}
+  .wlabel{gap:6px}
+  .wlabel .ico{width:28px;height:28px;flex-basis:28px;border-radius:8px;font-size:10px}
+  .rl .k{display:none}
+  .wlabel .nm small{display:none}
+  .scale .small{font-size:10px}
+  .wlabel .nm b{font-size:12.5px}
+  .hero p{font-size:14.5px}
+  .tab{padding:8px 13px;font-size:14px}
+  .seg button{padding:6px 9px;font-size:13px}
+  .track{height:20px}
+}
+
+/* ---------- menu style: grey panels, slanted tabs, black bar + lime outline for the current choice ---------- */
+.panel,.card,.pick,.vcard,.dlg{background:var(--panel);color:var(--text);border:0;border-radius:var(--radius);box-shadow:0 4px 0 var(--ink)}
+.panel,.card{padding:14px 16px}
+.card{margin-top:14px}
+.vcard{margin-top:12px;padding:12px 16px}
+.pick{padding:10px 12px}
+.pick.a{box-shadow:0 4px 0 var(--ink),inset 0 0 0 3px var(--a)}
+.pick.b{box-shadow:0 4px 0 var(--ink),inset 0 0 0 3px var(--b)}
+a{color:var(--lime)}
+.tabs{gap:4px;margin:14px 0 0}
+.tab{background:#111113;color:#fff;border-radius:12px 12px 0 0;padding:10px 26px 9px;clip-path:polygon(0 100%,3% 12%,8% 0,92% 0,97% 12%,100% 100%)}
+.tab[aria-selected=true]{background:var(--tab);color:#fff;box-shadow:none}
+#tab-ranges>.panel,#tab-faceoff{margin-top:0}
+.search,select.sel{background:var(--well);border:2px solid transparent;color:var(--text)}
+.search:focus,select.sel:focus{outline:none;border-color:var(--lime)}
+.search::placeholder{color:var(--muted)}
+.seg{background:var(--well);border:0;border-radius:10px}
+.seg button{color:var(--muted);border-radius:8px}
+.seg button[aria-pressed=true]{background:#0c0c0e;color:#fff;box-shadow:inset 0 0 0 3px var(--lime)}
+.chip{background:var(--well);border:0;color:var(--muted)}
+.chip[aria-pressed=true]{background:#5a5a61;color:#fff}
+.legend{margin:0 0 4px}
+.legend span.sw{box-shadow:none}
+.scale{background:var(--panel)}
+.wrow{border-bottom:1px solid var(--line)}
+.wrow:hover{background:rgba(255,255,255,.05)}
+.track{background-color:var(--well)}
+.track .mk{background:#fff;box-shadow:none}
+.mtag{background:var(--well)}
+.read .k{color:var(--muted)}
+.chart{background:var(--well)}
+.chart text,.chart text.axt{fill:var(--welltext)}
+.sbar{background:var(--well)}
+.vc-title .ka,.vc-title .kb{color:var(--ink);padding:0 5px;border-radius:5px;box-decoration-break:clone;-webkit-box-decoration-break:clone}
+.vc-title .ka{background:var(--a)} .vc-title .kb{background:var(--b)}
+.vs-legend i{box-shadow:none}
+.vs-badge{background:var(--tab);color:#fff;box-shadow:0 3px 0 var(--ink);transform:none}
+dialog{color:var(--text)}
+.note{background:var(--well);border-left-color:var(--lime)}
+.ver{box-shadow:none}
+.marker-val{color:var(--text)}
+.chip .cico{width:22px;height:22px;margin:-4px 0 -4px -4px;object-fit:contain}
+.chip[aria-pressed=false] .cico{opacity:.45;filter:grayscale(1)}
+/* face-off: two stacked lines with the VS badge wedged on the seam */
+.vs-pick{display:grid;grid-template-columns:1fr;gap:10px;position:relative}
+.vs-pick .vs-badge,button.vs-badge{position:absolute;right:26px;top:50%;margin-top:-23px;width:46px;height:46px;font-size:19px;z-index:2;justify-self:auto}
+.pick{padding:10px 12px}
+.pick select{padding-right:64px}
+.pick label span{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+.pick-ico .ico{width:40px;height:40px;flex-basis:40px}
+
+/* weapon popup: type + weight on the left, kits on the right */
+.winfo{display:grid;grid-template-columns:auto 1fr;gap:10px;margin:12px 0 4px}
+.wtype,.kits{background:var(--well);border-radius:12px;padding:10px 12px;margin:0}
+.wtype{display:flex;flex-direction:column;gap:10px;justify-content:center}
+.wt{display:flex;align-items:center;gap:8px;font-size:14px;white-space:nowrap}
+.wt img{width:26px;height:26px;object-fit:contain}
+.wbar{display:inline-flex;gap:2px;width:26px;justify-content:center;align-items:flex-end;height:18px}
+.wbar i{width:6px;border-radius:2px;background:var(--line)}
+.wbar i:nth-child(1){height:8px}.wbar i:nth-child(2){height:13px}.wbar i:nth-child(3){height:18px}
+.wbar[data-w=Fast] i:nth-child(1),.wbar[data-w=Mid] i:nth-child(-n+2),.wbar[data-w=Slow] i{background:var(--text)}
+.kits{list-style:none;display:flex;flex-direction:column;gap:8px}
+.kits li{display:flex;gap:10px;align-items:center;min-width:0}
+.kits .kimg{width:40px;height:40px;flex:0 0 40px;object-fit:contain;background:#55555c;border-radius:10px;padding:3px}
+.kits li div{min-width:0}
+.kits b{display:block;font-size:14px;line-height:1.2}
+.ks{display:flex;flex-wrap:wrap;gap:2px 10px;margin-top:2px;font-size:12px;color:var(--muted)}
+.ss{display:inline-flex;align-items:center;gap:4px}
+.ss img{width:22px;height:22px;object-fit:contain;background:#7c6eff;border-radius:50%;padding:2px}
+@media (max-width:520px){.winfo{gap:8px}.wtype,.kits{padding:10px}.wt{font-size:13px}.kits .kimg{width:34px;height:34px;flex-basis:34px}}
+
+.dhead{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-top:16px}
+.dhead h3{margin:0}
+.fo{display:flex;flex-direction:column;gap:6px;margin-top:6px}
+.foslot{display:flex;align-items:center;gap:10px;height:52px;border:0;background:var(--well);border-radius:10px;padding:0 12px 0 10px;cursor:pointer;text-align:left;color:var(--text);width:100%}
+.foslot:not([disabled]):hover{background:#0c0c0e}
+.foslot[disabled]{cursor:default}
+.foslot.here{background:#0c0c0e;box-shadow:inset 0 0 0 3px var(--lime)}
+.fok{font-weight:900;font-size:13px;width:24px;height:24px;flex:0 0 24px;border-radius:50%;display:grid;place-items:center;color:var(--ink)}
+.foslot.a .fok{background:var(--a)} .foslot.b .fok{background:var(--b)}
+.foslot .ico{width:36px;height:36px;flex-basis:36px}
+.fon{flex:1;min-width:0;font-weight:700;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.fon.none{color:var(--muted);font-weight:500}
+.fogo[disabled]{background:var(--well);color:var(--muted);cursor:default;box-shadow:none}
+.fonote{flex:0 0 auto;font-size:12.5px;font-weight:700;color:var(--muted)}
+.foslot:not([disabled]) .fonote{color:var(--text);background:var(--panel);border-radius:8px;padding:5px 10px}
+.fogo{margin-top:8px;width:100%;height:46px;border:0;border-radius:10px;font-weight:700;font-size:15px;cursor:pointer;background:var(--tab);color:#fff;box-shadow:0 3px 0 var(--ink)}
+
+/* keep the close button reachable while scrolling a long popup */
+.dlg{overflow:visible}
+.dlg .x{position:sticky;top:10px;float:right;margin:-6px -6px 0 0;z-index:3;color:var(--text);background:#0c0c0e;box-shadow:0 2px 8px rgba(0,0,0,.5)}
+button:focus-visible,select:focus-visible,input:focus-visible,summary:focus-visible{outline:3px solid var(--lime);outline-offset:2px}
+.kofi{margin:24px 0 6px;text-align:center}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header class="hero">
+  <span class="ver" id="ver">v—</span>
+  <h1><span class="y">Weapon Range</span><br><span class="p">&amp; Damage Chart</span></h1>
+</header>
+
+<div class="tabs" role="tablist">
+  <button class="tab" role="tab" aria-selected="true" data-tab="ranges">Range chart</button>
+  <button class="tab" role="tab" aria-selected="false" data-tab="faceoff">Face-off</button>
+</div>
+
+<!-- ================= RANGE CHART ================= -->
+<section id="tab-ranges">
+  <div class="panel controls">
+    <div class="row-ctrl">
+      <input class="search" id="q" type="search" placeholder="Search weapons or kits…" autocomplete="off">
+      <select class="sel" id="sort" aria-label="Sort">
+        <option value="class">Sort: Class</option>
+        <option value="reach">Sort: Range</option>
+        <option value="lethal">Sort: Kill range</option>
+        <option value="marker">Sort: TTK at marker</option>
+        <option value="name">Sort: Name</option>
+      </select>
+    </div>
+    <div class="row-ctrl">
+      <div class="seg" role="group" aria-label="Aim">
+        <button data-aim="flat" aria-pressed="true" title="Shots fired straight ahead, like the community range sheet">Straight shot</button>
+        <button data-aim="aimed" aria-pressed="false" title="Aiming up/down for the most damage at each distance">Best aim</button>
+      </div>
+      <div class="seg" role="group" aria-label="Colour by">
+        <button data-color="hits" aria-pressed="true">Hits to splat</button>
+        <button data-color="dmg" aria-pressed="false">Damage thresholds</button>
+      </div>
+      <div class="seg" role="group" aria-label="Show">
+        <button data-show="range" aria-pressed="true">Range</button>
+        <button data-show="dmg" aria-pressed="false">Damage</button>
+      </div>
+      <div class="seg" role="group" aria-label="Units">
+        <button data-unit="u" aria-pressed="true">Units</button>
+        <button data-unit="lines" aria-pressed="false">Test-range lines</button>
+      </div>
+    </div>
+    <div class="chips" id="chips"></div>
+    <div class="marker-ctl">
+      <span class="lbl">Compare at</span>
+      <input type="range" id="marker" min="0" max="35" step="0.1" value="0" aria-label="Distance marker">
+      <span class="marker-val" id="markerVal"></span>
+    </div>
+  </div>
+
+  <div class="card tablecard">
+  <div class="legend" id="legend"></div>
+
+  <div class="table" id="table" data-show="range">
+    <div class="scale"><div class="small" id="axisUnit"></div><div class="axis" id="axis"></div><div class="small" style="text-align:right" id="readHead"></div></div>
+    <div id="rows"></div>
+  </div>
+  </div>
+</section>
+
+<!-- ================= FACE-OFF ================= -->
+<section id="tab-faceoff" hidden>
+  <div class="vs-pick">
+    <div class="pick a"><div class="pick-ico" id="aIco"></div><label><span>Player A</span><select class="sel" id="aW" aria-label="Player A weapon"></select></label></div>
+    <button class="vs-badge" id="swap" title="Swap sides" aria-label="Swap sides">VS</button>
+    <div class="pick b"><div class="pick-ico" id="bIco"></div><label><span>Player B</span><select class="sel" id="bW" aria-label="Player B weapon"></select></label></div>
+  </div>
+  <div class="vs-legend">
+    <span><i style="background:var(--a)"></i>A splats first</span>
+    <span><i style="background:var(--vsb)"></i>B splats first</span>
+    <span><i style="background:var(--trade)"></i>trade</span>
+    <span><i style="background:var(--none)"></i>nobody can reach</span>
+  </div>
+  <div id="vsCards"></div>
+</section>
+
+<!-- ================= ABOUT ================= -->
+
+
+<footer>
+  <p><b>Assumptions</b></p>
+  <ul class="method">
+    <li><b>Target:</b> a standing hitbox <span id="tgt"></span>. Distance is to its near edge, and shots leave 1 u above flat ground.</li>
+    <li><b>Perfect play:</b> every shot hits, with no spread, gear, terrain or jumping (except blaster jump shots). "Best aim" picks the most damaging angle from −10° to +60° at each distance.</li>
+    <li><b>Time to splat:</b> wind-up + shots needed &times; fire rate + flight time.</li>
+    <li><b>Chargers:</b> range includes a ~2 u muzzle offset past the listed full-charge distance.</li>
+    <li><b>Blasters:</b> range = where the shell explodes + blast radius. Past the explosion, damage falls off with distance from the blast.</li>
+    <li><b>Rollers &amp; brushes:</b> damage uses the head-on values by distance from the swinger, reduced if globs hang in the air too long.</li>
+    <li><b>Sloshers:</b> only the strongest hit per damage group counts.</li>
+    <li><b>Brellas &amp; stringers:</b> only pellets or arrows still overlapping the target count. Brella damage is the expected pellet total. Delayed stringer explosions are ignored.</li>
+    <li><b>Approximated from Inkipedia:</b> post-shot delays, brush swing rate, roller recovery and brella fire rate.</li>
+  </ul>
+  <p><b>Credits.</b> Game data and icons: <a href="https://github.com/Leanny/splat3" rel="noopener">Leanny/splat3</a> · frame data: <a href="https://splatoonwiki.org" rel="noopener">Inkipedia</a> (CC BY-SA 4.0) · range physics: the community "Calculating weapon range" spreadsheet by @xarrotd, @CCOPEDIA and leanyoshi.</p>
+  <p>Page design and code by LogicMaus and contributors, MIT license. Splatoon is a trademark &amp; &copy; of Nintendo. This site is not affiliated with Nintendo.</p>
+  <p class="kofi"><treat-maus href="https://ko-fi.com/C6N62BKPOK"></treat-maus></p>
+</footer>
+</div>
+
+<div class="tip" id="tip"></div>
+<dialog id="dlg"><div class="dlg" id="dlgBody"></div></dialog>
+
+<script>
+/* ===== Settings you can edit ===== */
+const ICONS = /*__ICONS__*/{};   // weapon icons (from Leanny/splat3), embedded at build time
+/* ================================== */
+
+const DATA = /*__DATA__*/null;
+const STEP = DATA.meta.step;
+const CLASS_ORDER = ['Shooters','Blasters','Rollers','Brushes','Chargers','Sloshers','Splatlings','Dualies','Brellas','Stringers','Splatanas'];
+const CLASS_COLOR = {Shooters:'#eaff3d',Blasters:'#ff9a3d',Rollers:'#ff4fc3',Brushes:'#ff7b9c',Chargers:'#4fd8ff',Sloshers:'#19d7a8',
+  Splatlings:'#a47bff',Dualies:'#7dff6b',Brellas:'#ffd23d',Stringers:'#5b8cff',Splatanas:'#ff5a5a'};
+const CLASS_ABBR = {Shooters:'SH',Blasters:'BL',Rollers:'RO',Brushes:'BR',Chargers:'CH',Sloshers:'SL',Splatlings:'SP',Dualies:'DU',Brellas:'UM',Stringers:'ST',Splatanas:'KA'};
+const KHEX = n => n<=1?'#ff5a4d':n===2?'#ff9a3d':n===3?'#ffd23d':n===4?'#b6e04a':n===5?'#4cc9a0':n<=7?'#4f8cff':'#85858f';
+const KLBL = n => n===1?'1 hit':n<=7?`${n} hits`:'8+ hits';
+
+const st = {aim:'flat', unit:'u', color:'hits', show:'range', q:'', sort:'class', cls:new Set(CLASS_ORDER), marker:0, };
+
+/* Damage thresholds for the "Damage thresholds" colouring (per hit, in HP).
+   Armor values are what a single hit must exceed on top of 100 HP; edit if they change. */
+const ARMOR = {squidRoll: 30, zipcaster: 60};
+const THRESH = [
+  {min: 0,   hex: '#85858f', short: '0+',  label: null},
+  {min: 30,  hex: '#4f8cff', short: '30+',  label: null},
+  {min: 50,  hex: '#4cc9a0', short: '50+',  label: null},
+  {min: 70,  hex: '#ffd23d', short: '70+',  label: null},
+  {min: 90,  hex: '#ff9a3d', short: '90+',  label: null},
+  {min: 100, hex: '#ff5a4d', short: '100+', label: null},
+  {min: 100 + ARMOR.squidRoll, hex: '#ff4fb0', short: `${100 + ARMOR.squidRoll}+`, label: null},
+  {min: 100 + ARMOR.zipcaster, hex: '#b78cff', short: `${100 + ARMOR.zipcaster}+`, label: null},
+];
+const bandKey = (dmg, mode = st.color) => {
+  if (!(dmg > 0)) return 0;
+  if (mode === 'hits') return Math.min(stk(dmg), 8);
+  let i = 0; THRESH.forEach((t, j) => { if (dmg >= t.min * 10 - 1e-6) i = j; }); return 100 + i;
+};
+const bandHex = k => k >= 100 ? THRESH[k - 100].hex : KHEX(k);
+const bandLabel = k => k >= 100 ? THRESH[k - 100].short : KLBL(k);
+const bandShort = k => k >= 100 ? THRESH[k - 100].short : KLBL(k);
+
+/* ---------- helpers ---------- */
+const $ = s => document.querySelector(s);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const stk = dmg => dmg >= 1000 ? 1 : Math.ceil(1000 / dmg - 1e-9);
+const hp = d => (Math.round(d) / 10).toFixed(1).replace(/\.0$/, '');
+const fmtD = (d, unit = st.unit) => unit === 'lines' ? (d / 5).toFixed(2) + ' lines' : d.toFixed(1) + ' u';
+const sec = f => (f / 60).toFixed(2) + ' s';
+const rowsOf = (m, aimed) => aimed ? m.dmg : m.dmgFlat;
+const reachOf = (m, aimed) => aimed ? m.reach : m.flatReach;
+function sample(m, d, aimed) {
+  const rows = rowsOf(m, aimed); if (!rows.length) return null;
+  const i = Math.round(d / STEP);
+  if (i < 0 || i >= rows.length) return null;
+  const r = rows[i];
+  if (!r || r[1] <= 0) return null;
+  return {dmg: r[1], frames: r[2] ?? 0, angle: r[3]};
+}
+function bands(m, aimed, mode = st.color) {
+  const out = []; let cur = null;
+  for (const r of rowsOf(m, aimed)) {
+    const k = bandKey(r[1], mode);
+    if (!cur || cur.k !== k) { cur && out.push(cur); cur = {k, from: r[0], to: r[0], lo: r[1], hi: r[1]}; }
+    cur.to = r[0] + STEP; cur.lo = Math.min(cur.lo, r[1]); cur.hi = Math.max(cur.hi, r[1]);
+  }
+  cur && out.push(cur);
+  const end = reachOf(m, aimed);
+  if (out.length) out[out.length - 1].to = Math.min(out[out.length - 1].to, end);
+  return out.filter(b => b.k > 0);
+}
+function lethal(m, aimed) {  // [fewest hits, distance it holds to]
+  const b = bands(m, aimed, 'hits'); if (!b.length) return [99, 0];
+  const best = Math.min(...b.map(x => x.k));
+  let to = 0; for (const x of b) { if (x.k === best) to = x.to; else if (to) break; }
+  return [best, to];
+}
+function shotTime(m, i) {
+  if (m.burstCount) { const cyc = (m.burstCount - 1) * m.interval + m.burstGap; return m.first + Math.floor(i / m.burstCount) * cyc + (i % m.burstCount) * m.interval; }
+  if (m.magazine && m.kind === 'charger') { const mag = m.magazine; return Math.floor(i / mag) * (m.first + mag * m.interval) + m.first + (i % mag) * m.interval; }
+  if (m.magazine) { const mag = m.magazine; return Math.floor(i / mag) * (m.first + mag * m.interval) + m.first + (i % mag) * m.interval; }
+  return m.first + i * m.interval;
+}
+function ttk(m, d, aimed) {
+  const s = sample(m, d, aimed); if (!s) return null;
+  const n = stk(s.dmg); return {n, t: shotTime(m, n - 1) + s.frames, dmg: s.dmg, travel: s.frames};
+}
+
+const WEIGHT = {Fast: 'Lightweight', Mid: 'Middleweight', Slow: 'Heavyweight'};
+const ssIcon = (key, name) => ICONS[key] ? `<span class="ss"><img alt="" src="${ICONS[key]}">${esc(name)}</span>` : `<span class="ss">${esc(name)}</span>`;
+function icon(w) {
+  const c = CLASS_COLOR[w.cls];
+  if (ICONS[w.row]) return `<span class="ico" style="background:${c}22"><img alt="" src="${ICONS[w.row]}"></span>`;
+  return `<span class="ico" style="background:${c}"><span>${CLASS_ABBR[w.cls]}</span></span>`;
+}
+const SHORT = {std: '', flick: '', tap: 'Tap', hold: 'Hold', turret: 'Turret', charged: 'Charged', full: 'Full', partial: 'Partial',
+  vertical: 'Vert.', horizontal: 'Horiz.', ground: 'Ground', jump: 'Jump', long: 'Long', short: 'Short'};
+const W = DATA.weapons.slice().sort((a, b) => CLASS_ORDER.indexOf(a.cls) - CLASS_ORDER.indexOf(b.cls) || a.id - b.id);
+const byId = Object.fromEntries(W.map(w => [w.id, w]));
+const SCALE_MAX = Math.ceil(Math.max(...W.flatMap(w => w.modes.map(m => m.reach))) / 5) * 5;
+
+/* ---------- range table (one row per weapon, a slim bar per attack mode) ---------- */
+function items() {
+  const q = st.q.trim().toLowerCase();
+  const aimed = st.aim === 'aimed';
+  let list = W.filter(w => st.cls.has(w.cls) && (!q || w.name.toLowerCase().includes(q) || w.kits.some(k => [k.name, k.subName, k.spName].some(t => t.toLowerCase().includes(q))) || w.cls.toLowerCase().includes(q)));
+  const best = (w, f) => Math.min(...w.modes.map(f));
+  const key = {
+    reach: w => best(w, m => -reachOf(m, aimed)),
+    lethal: w => best(w, m => { const [k, d] = lethal(m, aimed); return k * 1000 - d; }),
+    marker: w => best(w, m => { const t = ttk(m, st.marker, aimed); return t ? t.t : 1e9; }),
+    name: w => w.name.toLowerCase(),
+  }[st.sort];
+  if (key) list = list.slice().sort((a, b) => { const A = key(a), B = key(b); return A < B ? -1 : A > B ? 1 : 0; });
+  return list;
+}
+function renderAxis() {
+  const ax = $('#axis'); let h = '';
+  const every = ax.clientWidth && ax.clientWidth < 360 ? 10 : 5;
+  for (let d = 0; d <= SCALE_MAX; d += every) {
+    const lab = st.unit === 'lines' ? (d / 5) : d;
+    h += `<span style="left:${d / SCALE_MAX * 100}%">${lab}</span>`;
+  }
+  ax.innerHTML = h;
+  $('#axisUnit').textContent = st.unit === 'lines' ? 'distance (lines)' : 'distance (units)';
+}
+const mname = m => m.label.replace(/\s*\([^)]*\)/g, '');
+function readout(m) {
+  const aimed = st.aim === 'aimed';
+  const r = reachOf(m, aimed);
+  const rng = `<span class="rv">${st.unit === 'lines' ? (r / 5).toFixed(2) : r.toFixed(1)}</span>`;
+  const s = sample(m, st.marker, aimed);
+  let dmg;
+  if (!s) dmg = `<span class="dv"><span class="k">—</span></span>`;
+  else {
+    const k = bandKey(s.dmg);
+    dmg = `<span class="dv"><b style="color:${bandHex(k)}">${hp(s.dmg)}</b> <span class="k">${st.color === 'hits' ? KLBL(stk(s.dmg)) : bandShort(k)}</span></span>`;
+  }
+  return rng + dmg;   // both slots always rendered; the Show toggle only hides one, so nothing shifts
+}
+function renderRows() {
+  const aimed = st.aim === 'aimed';
+  const gridBg = `repeating-linear-gradient(90deg, rgba(255,255,255,.10) 0 1px, transparent 1px ${5 / SCALE_MAX * 100}%)`;
+  const html = items().map(w => {
+    const multi = w.modes.length > 1;
+    const tracks = w.modes.map((m, i) => {
+      const segs = bands(m, aimed).map(b => `<i class="seg-b" style="left:${b.from / SCALE_MAX * 100}%;width:${Math.max(0.2, (b.to - b.from) / SCALE_MAX * 100)}%;background:${bandHex(b.k)}"></i>`).join('');
+      const reach = reachOf(m, aimed);
+      const ghost = !aimed && m.reach > m.flatReach + 0.3 ? `<i class="ghost" style="left:${m.flatReach / SCALE_MAX * 100}%;width:${(m.reach - m.flatReach) / SCALE_MAX * 100}%"></i>` : '';
+      return `<div class="track${multi ? ' slim' : ''}" data-id="${w.id}" data-m="${i}"><div class="grid" style="background-image:${gridBg}"></div>${ghost}${segs}<i class="end" style="left:calc(${reach / SCALE_MAX * 100}% - 1px)"></i><i class="mk" style="left:${st.marker / SCALE_MAX * 100}%"></i></div>`;
+    }).join('');
+    const sl = multi ? ' slim' : '';
+    const tags = multi ? `<span class="mlist">${w.modes.map(m => `<span class="mtag${sl}">${esc(SHORT[m.key] ?? m.label)}</span>`).join('')}</span>` : '';
+    const reads = w.modes.map(m => `<div class="rl${sl}">${readout(m)}</div>`).join('');
+    return `<div class="wrow" data-id="${w.id}">
+      <button class="wlabel" data-open="${w.id}" data-m="0" title="${esc(w.name)} — details">${icon(w)}<span class="nm"><b>${esc(w.name).replace(/-/g, '\u2011')}</b><small>${esc(w.cls)}</small></span>${tags}</button>
+      <div class="tracks">${tracks}</div>
+      <div class="read">${reads}</div></div>`;
+  }).join('');
+  $('#rows').innerHTML = html || '<div class="empty">No weapons match.</div>';
+}
+function renderLegend() {
+  const ks = [1, 2, 3, 4, 5, 6];
+  const items = st.color === 'hits'
+    ? '<span class="lbl" style="margin-right:4px">Hits to splat</span>' + ks.map(k => `<span><span class="sw" style="background:${KHEX(k)}"></span>${k === 6 ? '6+' : k}</span>`).join('')
+    : '<span class="lbl" style="margin-right:4px">Damage per hit</span>' + THRESH.map(t => `<span><span class="sw" style="background:${t.hex}"></span>${esc(t.short)}</span>`).join('');
+  $('#legend').innerHTML = items +
+    `<span style="margin-left:8px"><span class="sw" style="background:repeating-linear-gradient(90deg,var(--well) 0 4px,transparent 4px 8px)"></span>extra reach when aiming up</span>`;
+}
+function renderChips() {
+  $('#chips').innerHTML = CLASS_ORDER.map(c => `<button class="chip" data-cls="${c}" aria-pressed="${st.cls.has(c)}">${ICONS['class_' + c.toLowerCase()] ? `<img class="cico" alt="" src="${ICONS['class_' + c.toLowerCase()]}">` : `<span class="dot" style="background:${CLASS_COLOR[c]}"></span>`}${c}</button>`).join('') +
+    `<button class="chip" data-cls="__all" aria-pressed="false">All</button>`;
+}
+function renderMarker() { $('#markerVal').textContent = fmtD(+st.marker); }
+function renderAll() { renderAxis(); renderLegend(); renderChips(); renderMarker(); renderRows(); }
+
+/* tooltip on bars */
+const tip = $('#tip');
+function showTip(e, track) {
+  const w = byId[track.dataset.id], m = w.modes[+track.dataset.m];
+  const r = track.getBoundingClientRect();
+  const x = Math.min(Math.max((e.clientX - r.left) / r.width, 0), 1);
+  const d = Math.round(x * SCALE_MAX / STEP) * STEP;
+  const aimed = st.aim === 'aimed';
+  const s = sample(m, d, aimed);
+  let h = `<b>${esc(w.name)}</b>${w.modes.length > 1 ? ' · ' + esc(mname(m)) : ''}<br>${fmtD(d)}<br>`;
+  if (s) {
+    const t = ttk(m, d, aimed);
+    h += `Damage <b>${hp(s.dmg)}</b> per ${m.kind === 'swing' ? 'swing' : m.kind === 'brella' ? 'blast' : 'hit'} → <b>${KLBL(stk(s.dmg))}</b><br>` +
+      (st.color === 'dmg' ? `<span style="color:${bandHex(bandKey(s.dmg))}">${esc(bandLabel(bandKey(s.dmg)))}</span><br>` : '') +
+      `Arrives after ${s.frames.toFixed(0)}f · splat in ~${t.t.toFixed(0)}f (${sec(t.t)})` + (aimed && s.angle != null && s.angle !== 0 ? `<br>Aim ${s.angle > 0 ? '+' : ''}${s.angle}°` : '');
+  } else h += 'Out of range';
+  tip.innerHTML = h; tip.style.display = 'block';
+  const tw = tip.offsetWidth, th = tip.offsetHeight;
+  tip.style.left = Math.min(window.innerWidth - tw - 8, Math.max(8, e.clientX - tw / 2)) + 'px';
+  tip.style.top = Math.max(8, r.top - th - 10) + 'px';
+}
+document.addEventListener('pointermove', e => {
+  const t = e.target.closest('.track');
+  if (t) showTip(e, t); else if (e.pointerType === 'mouse') tip.style.display = 'none';
+});
+document.addEventListener('pointerdown', e => { const t = e.target.closest('.track'); if (t) showTip(e, t); else tip.style.display = 'none'; });
+window.addEventListener('scroll', () => { tip.style.display = 'none'; }, {passive: true});
+window.addEventListener('resize', () => renderAxis());
+
+/* ---------- detail dialog ---------- */
+function damageChart(m, aimed, w) {
+  const rows = rowsOf(m, aimed); if (!rows.length) return '';
+  const W_ = 760, H = 250, L = 76, R = 12, T = 10, B = 44;
+  const xmax = Math.ceil(Math.max(reachOf(m, aimed), 5) / 5) * 5;
+  const ymaxRaw = Math.max(...rows.map(r => r[1]));
+  const ymax = Math.min(Math.max(ymaxRaw * 1.08, 400), 2200);
+  const X = d => L + d / xmax * (W_ - L - R), Y = v => T + (1 - Math.min(v, ymax) / ymax) * (H - T - B);
+  let g = '';
+  for (let d = 0; d <= xmax; d += 5) g += `<line x1="${X(d)}" x2="${X(d)}" y1="${T}" y2="${H - B}" stroke="rgba(255,255,255,.07)"/><text x="${X(d)}" y="${H - B + 18}" text-anchor="middle">${st.unit === 'lines' ? d / 5 : d}</text>`;
+  const refs = st.color === 'hits' ? [1, 2, 3, 4, 5].map(k => [1000 / k, KHEX(k)]) : THRESH.slice(1).map(t => [t.min * 10, t.hex]);
+  for (const [v, col] of refs) {
+    if (v > ymax) continue;
+    g += `<line x1="${L}" x2="${W_ - R}" y1="${Y(v)}" y2="${Y(v)}" stroke="${col}" stroke-dasharray="4 4" opacity=".55"/><text x="${L - 6}" y="${Y(v) + 4}" text-anchor="end" fill="${col}">${hp(v)}</text>`;
+  }
+  // band-coloured area
+  let area = '';
+  for (const b of bands(m, aimed)) {
+    const pts = rows.filter(r => r[0] >= b.from - 1e-9 && r[0] <= b.to + 1e-9 && r[1] > 0);
+    if (!pts.length) continue;
+    const top = pts.map(r => `${X(r[0]).toFixed(1)},${Y(r[1]).toFixed(1)}`).join(' ');
+    area += `<polygon points="${X(pts[0][0])},${Y(0)} ${top} ${X(pts[pts.length - 1][0])},${Y(0)}" fill="${bandHex(b.k)}" opacity=".85"/>`;
+  }
+  return `<svg class="chart" viewBox="0 0 ${W_} ${H}" role="img" aria-label="Damage by distance">${g}${area}
+    <line x1="${L}" x2="${W_ - R}" y1="${Y(0)}" y2="${Y(0)}" stroke="rgba(255,255,255,.3)"/>
+    <text class="axt" x="${(L + W_ - R) / 2}" y="${H - 2}" text-anchor="middle">distance</text>
+    <text class="axt" transform="translate(18 ${(T + H - B) / 2}) rotate(-90)" text-anchor="middle">damage</text></svg>`;
+}
+function trajChart(m) {
+  const tr = [m.traj, m.trajBest].filter(Boolean);
+  if (!tr.length) return '';
+  const W_ = 760, H = 186, L = 30, R = 12, T = 10, B = 40;
+  const xmax = Math.ceil(Math.max(m.reach, 5) / 5) * 5;
+  const ymax = Math.max(2.5, ...tr.flat().map(p => p[2])) * 1.1;
+  const X = d => L + d / xmax * (W_ - L - R), Y = v => T + (1 - v / ymax) * (H - T - B);
+  let g = '';
+  for (let d = 0; d <= xmax; d += 5) g += `<line x1="${X(d)}" x2="${X(d)}" y1="${T}" y2="${H - B}" stroke="rgba(255,255,255,.07)"/><text x="${X(d)}" y="${H - B + 17}" text-anchor="middle">${st.unit === 'lines' ? d / 5 : d}</text>`;
+  g += `<text class="axt" x="${(L + W_ - R) / 2}" y="${H - 2}" text-anchor="middle">distance</text>`;
+  const line = (pts, col, dash) => `<polyline fill="none" stroke="${col}" stroke-width="2.5" ${dash ? 'stroke-dasharray="6 5"' : ''} points="${pts.map(p => `${X(p[1]).toFixed(1)},${Y(p[2]).toFixed(1)}`).join(' ')}"/>`;
+  const tgtH = DATA.meta.targetHeight;
+  return `<svg class="chart" viewBox="0 0 ${W_} ${H}" role="img" aria-label="Trajectory">${g}
+    <rect x="${L}" y="${Y(tgtH)}" width="${W_ - L - R}" height="${Y(0) - Y(tgtH)}" fill="rgba(255,255,255,.07)"/>
+    <line x1="${L}" x2="${W_ - R}" y1="${Y(0)}" y2="${Y(0)}" stroke="rgba(255,255,255,.35)"/>
+    ${m.trajBest && m.bestAngle ? line(m.trajBest, '#6aa3ff', true) : ''}${line(m.traj, '#ffd23d')}
+    <text x="${W_ - R}" y="${T + 12}" text-anchor="end">yellow: straight${m.bestAngle ? ` · blue: aimed ${m.bestAngle > 0 ? '+' : ''}${m.bestAngle}°` : ''} · shaded: opponent</text></svg>`;
+}
+function openDetail(id, mi) {
+  const w = byId[id];
+  const body = $('#dlgBody');
+  const draw = (mi) => {
+    const m = w.modes[mi];
+    const aimed = st.aim === 'aimed';
+    const bs = bands(m, aimed);
+    const fr = m.interval ? (60 / m.interval) : 0;
+    const stats = [
+      ['Reach (straight)', fmtD(m.flatReach)],
+      ['Reach (best aim)', fmtD(m.reach) + (m.bestAngle ? ` · ${m.bestAngle > 0 ? '+' : ''}${m.bestAngle}°` : '')],
+      ['Max damage', hp(Math.max(...rowsOf(m, aimed).map(r => r[1]))) + ' HP'],
+      [m.windup ? 'Charge / wind-up' : 'First hit leaves after', `${m.first} f (${sec(m.first)})`],
+      ['Time between ' + (m.kind === 'swing' ? 'swings' : 'shots'), `${m.interval} f` + (fr ? ` · ${fr.toFixed(fr < 10 ? 1 : 0)}/s` : '')],
+    ];
+    if (m.kind === 'blaster') stats.push(['Explodes at', fmtD(m.burstDist)], ['Blast radius', fmtD(m.blastRadius) + ` · ${hp(m.blast[0][1])}→${hp(m.blast[m.blast.length - 1][1])}`], ['Direct hit', hp(m.direct) + ' HP']);
+    if (m.kind === 'brella') stats.push(['Pellets', m.pellets], ['Damage cap', hp(m.cap) + ' HP']);
+    if (m.kind === 'splatana') stats.push(['Slash / projectile', `${hp(m.slash)} / ${hp(m.bullet)} HP`], ['Slash reach', fmtD(m.slashReach)]);
+    if (m.partial) stats.push(['Partial charge', `${hp(m.partial.dmgMin)}–${hp(m.partial.dmgMax)} HP`]);
+    if (m.burstCount) stats.push(['Burst', `${m.burstCount} shots`]);
+    const bandsHtml = bs.map(b => `<div class="band"><span class="sw" style="background:${bandHex(b.k)}"></span><span><b>${esc(bandLabel(b.k))}</b> <span class="small">${fmtD(b.from)} – ${fmtD(b.to)}</span></span></div>`).join('');
+    body.innerHTML = `<button class="x" aria-label="Close">✕</button>
+      <div style="display:flex;gap:12px;align-items:center;padding-right:40px">${icon(w)}<h2>${esc(w.name)}</h2></div>
+      <div class="winfo">
+        <div class="wtype">
+          <div class="wt">${ICONS['class_' + w.cls.toLowerCase()] ? `<img alt="" src="${ICONS['class_' + w.cls.toLowerCase()]}">` : ''}<b>${esc(w.cls.replace(/s$/, ''))}</b></div>
+          <div class="wt"><span class="wbar" data-w="${w.speedType}"><i></i><i></i><i></i></span><b>${WEIGHT[w.speedType] || w.speedType}</b></div>
+        </div>
+        <ul class="kits">${w.kits.map(k => `<li>${ICONS['kit_' + k.row] ? `<img class="kimg" alt="" src="${ICONS['kit_' + k.row]}">` : '<span class="kimg"></span>'}
+          <div><b>${esc(k.name)}</b><span class="ks">${ssIcon('sub_' + k.sub, k.subName)}${ssIcon('sp_' + k.sp, k.spName)}</span></div></li>`).join('')}</ul>
+      </div>
+      ${w.modes.length > 1 ? `<div class="modetabs">${w.modes.map((mm, j) => `<button class="chip" data-mode="${j}" aria-pressed="${j === mi}">${esc(mname(mm))}</button>`).join('')}</div>` : ''}
+      <div class="stats">${stats.map(s => `<div class="stat"><div class="v">${s[1]}</div><div class="l">${s[0]}</div></div>`).join('')}</div>
+      <div class="dhead"><h3>Damage falloff</h3><div class="seg" role="group" aria-label="Aim">
+        <button data-daim="flat" aria-pressed="${!aimed}">Straight shot</button><button data-daim="aimed" aria-pressed="${aimed}">Best aim</button></div></div>${damageChart(m, aimed, w)}
+      <div class="bands">${bandsHtml || '<span class="small">No damage data.</span>'}</div>
+      <h3>Trajectory</h3>${trajChart(m)}
+      ${m.note ? `<div class="note">${esc(m.note)}</div>` : ''}
+      <h3>Face-off</h3>
+      <div class="fo" id="foSlots"></div>
+      <button class="fogo" id="foGo">Open face-off</button>`;
+    const slots = () => {
+      const inSlot = ['a', 'b'].find(k => vs[k] === w.id);
+      $('#foSlots').innerHTML = ['a', 'b'].map(k => {
+        const f = byId[vs[k]], here = k === inSlot;
+        const note = here ? 'This weapon' : inSlot ? 'Swap' : 'Replace';
+        return `<button class="foslot ${k}${here ? ' here' : ''}" data-slot="${k}" ${here ? 'disabled' : ''} aria-label="Slot ${k.toUpperCase()}: ${f ? esc(f.name) : 'empty'}. ${note}">
+          <span class="fok">${k.toUpperCase()}</span>${f ? icon(f) : '<span class="ico"></span>'}<span class="fon${f ? '' : ' none'}">${f ? esc(f.name) : 'Empty'}</span><span class="fonote">${note}</span></button>`;
+      }).join('');
+      $('#foGo').disabled = vs.a == null || vs.b == null;
+      $('#foGo').textContent = $('#foGo').disabled ? 'Pick both weapons first' : 'Open face-off';
+      body.querySelectorAll('[data-slot]').forEach(b => b.onclick = () => { setFighter(b.dataset.slot, w.id); slots(); });
+    };
+    slots();
+    body.querySelectorAll('[data-mode]').forEach(b => b.onclick = () => draw(+b.dataset.mode));
+    body.querySelector('.x').onclick = () => $('#dlg').close();
+    body.querySelector('#foGo').onclick = () => { $('#dlg').close(); showTab('faceoff'); window.scrollTo(0, 0); };
+    body.querySelectorAll('[data-daim]').forEach(b => b.onclick = () => { setAim(b.dataset.daim); draw(mi); });
+  };
+  draw(mi);
+  $('#dlg').showModal();
+}
+$('#dlg').addEventListener('click', e => { if (e.target.id === 'dlg') $('#dlg').close(); });
+$('#rows').addEventListener('click', e => { const b = e.target.closest('[data-open]'); if (b) openDetail(+b.dataset.open, +b.dataset.m); });
+
+/* ---------- controls ---------- */
+$('#q').addEventListener('input', e => { st.q = e.target.value; renderRows(); });
+$('#sort').addEventListener('change', e => { st.sort = e.target.value; renderRows(); });
+function setAim(a) { st.aim = a; document.querySelectorAll('button[data-aim]').forEach(x => x.setAttribute('aria-pressed', x.dataset.aim === a)); renderRows(); }
+document.querySelectorAll('button[data-aim]').forEach(b => b.onclick = () => setAim(b.dataset.aim));
+function applyShow() {
+  $('#table').dataset.show = st.show;
+  $('#readHead').innerHTML = st.show === 'range' ? 'range' : 'at marker';
+}
+const wire = (attr, key, after) => document.querySelectorAll(`button[data-${attr}]`).forEach(b => b.onclick = () => {
+  st[key] = b.dataset[attr];
+  document.querySelectorAll(`button[data-${attr}]`).forEach(x => x.setAttribute('aria-pressed', x === b));
+  after();
+});
+wire('show', 'show', () => { applyShow(); renderRows(); });
+wire('color', 'color', () => { renderLegend(); renderRows(); });
+wire('unit', 'unit', () => { renderAll(); renderVs(); });
+$('#chips').addEventListener('click', e => {
+  const c = e.target.closest('[data-cls]'); if (!c) return;
+  const k = c.dataset.cls;
+  if (k === '__all') st.cls = new Set(CLASS_ORDER);
+  else if (st.cls.size === CLASS_ORDER.length) st.cls = new Set([k]);          // first click isolates a class
+  else { st.cls.has(k) ? st.cls.delete(k) : st.cls.add(k); if (!st.cls.size) st.cls = new Set(CLASS_ORDER); }
+  renderChips(); renderRows();
+});
+const mk = $('#marker'); mk.max = SCALE_MAX;
+mk.addEventListener('input', e => {
+  st.marker = +e.target.value; renderMarker();
+  const left = st.marker / SCALE_MAX * 100 + '%';
+  document.querySelectorAll('.track .mk').forEach(x => x.style.left = left);
+  if (st.sort === 'marker') renderRows();
+  else document.querySelectorAll('.wrow').forEach(r => {
+    const w = byId[r.dataset.id];
+    r.querySelectorAll('.rl').forEach((el, i) => el.innerHTML = readout(w.modes[i]));
+  });
+});
+function showTab(t) {
+  document.querySelectorAll('.tab').forEach(b => b.setAttribute('aria-selected', b.dataset.tab === t));
+  ['ranges', 'faceoff'].forEach(x => $('#tab-' + x).hidden = x !== t);
+  if (t === 'faceoff') renderVs();
+}
+document.querySelectorAll('.tab').forEach(b => b.onclick = () => showTab(b.dataset.tab));
+
+/* ---------- face-off ---------- */
+const vs = {a: W.find(w => w.name === 'Splattershot')?.id ?? W[0].id, b: W.find(w => w.name === 'Splat Charger')?.id ?? W[1].id};
+const VS_STEP = 0.5;
+const RES_HEX = {a: '#ff9a3d', b: '#6aa3ff', trade: '#e9e9ee', none: '#3b3b40'};
+function fillWeaponSelect(sel) {
+  sel.innerHTML = '<option value="" disabled>Pick a weapon</option>' + CLASS_ORDER.map(c => `<optgroup label="${c}">${W.filter(w => w.cls === c).map(w => `<option value="${w.id}">${esc(w.name)}</option>`).join('')}</optgroup>`).join('');
+}
+/* putting a weapon on the side the other slot already holds swaps the two */
+function setFighter(side, id) { const o = side === 'a' ? 'b' : 'a'; if (vs[o] === id) vs[o] = vs[side]; vs[side] = id; syncVsInputs(); renderVs(); }
+function syncVsInputs() {
+  for (const s of ['a', 'b']) { $(`#${s}W`).value = vs[s] ?? ''; $(`#${s}Ico`).innerHTML = vs[s] == null ? '<span class="ico"></span>' : icon(byId[vs[s]]); }
+}
+
+/* Both players stand still at distance d0 and fire as soon as they can reach. Who splats first? */
+function duel(mA, mB, d0) {
+  const P = [mA, mB].map(m => ({m, hp: 1000, firing: false, start: 0, shot: 0, pend: [], deathT: null}));
+  if (P.every(p => !sample(p.m, d0, false))) return 'none';
+  for (let t = 0; t <= 900; t++) {
+    P.forEach((p, i) => {
+      if (p.deathT != null) return;
+      if (!p.firing && sample(p.m, d0, false)) { p.firing = true; p.start = t; }
+      while (p.firing && p.start + shotTime(p.m, p.shot) <= t && p.shot < 400) {
+        const s = sample(p.m, d0, false);
+        if (s) P[1 - i].pend.push({t: t + Math.max(0, Math.round(s.frames)), dmg: s.dmg});
+        p.shot++;
+      }
+    });
+    for (const p of P) {
+      for (const h of p.pend.filter(h => h.t <= t)) if (p.deathT == null && (p.hp -= h.dmg) <= 0) p.deathT = t;
+      p.pend = p.pend.filter(h => h.t > t);
+    }
+    const dead = P.filter(p => p.deathT != null);
+    if (dead.length && P.every(p => p.deathT != null || !p.pend.length)) break;   // let shots already in the air land
+  }
+  const [a, b] = P.map(p => p.deathT != null);
+  return a && b ? 'trade' : b ? 'a' : a ? 'b' : 'none';
+}
+function segments(cells) {
+  const out = [];
+  for (const c of cells) {
+    const last = out[out.length - 1];
+    if (last && last.res === c.res) last.to = c.d; else out.push({res: c.res, from: c.d - VS_STEP, to: c.d});
+  }
+  return out;
+}
+function stripHtml(cells, xmax) {
+  const pct = d => (d / xmax * 100).toFixed(2) + '%';
+  const num = d => { const v = st.unit === 'lines' ? d / 5 : d; return (Math.round(v * 10) / 10).toString(); };
+  const sgs = segments(cells);
+  const segs = sgs.map(sg => `<i style="left:${pct(sg.from)};width:${pct(sg.to - sg.from)};background:${RES_HEX[sg.res]}"></i>`).join('');
+  // labels where the winner changes; one that would touch the previous label steps up a tier
+  let marks = '', lastX = [-1e9, -1e9], tiers = 1;
+  for (const sg of sgs.slice(0, -1)) {
+    const x = sg.to / xmax, t = x - lastX[0] >= 0.09 ? 0 : 1;
+    lastX[t] = x; if (t) tiers = 2;
+    marks += `<span style="left:${pct(sg.to)};bottom:${t * 12}px">${num(sg.to)}</span>`;
+  }
+  let ax = '';
+  for (let d = 0; d <= xmax; d += 5) ax += `<span style="left:${pct(d)}">${st.unit === 'lines' ? d / 5 : d}</span>`;
+  return `<div class="strips"><div class="smarks" style="height:${tiers * 12 + 1}px">${marks}</div><div class="sbar">${segs}</div><div class="saxis">${ax}</div></div>`;
+}
+function renderVs() {
+  const A = byId[vs.a], B = byId[vs.b];
+  if (!A || !B) { $('#vsCards').innerHTML = `<div class="vcard empty">Pick a weapon for ${!A ? 'A' : 'B'} to see the matchup.</div>`; history.replaceState(null, '', location.pathname); return; }
+  const xmax = Math.ceil(Math.max(...[...A.modes, ...B.modes].map(m => reachOf(m, false)), 5) / 5) * 5 + 5;
+  const many = A.modes.length > 1 || B.modes.length > 1;
+  let html = '';
+  for (const ma of A.modes) for (const mb of B.modes) {
+    const cells = [];
+    for (let d = VS_STEP; d <= xmax + 1e-9; d += VS_STEP) cells.push({d, res: duel(ma, mb, d)});
+    const title = many ? `<div class="vc-title"><span class="ka">${esc(A.name)} · ${esc(mname(ma))}</span><span class="vsx">vs</span><span class="kb">${esc(B.name)} · ${esc(mname(mb))}</span></div>` : '';
+    html += `<div class="vcard">${title}${stripHtml(cells, xmax)}</div>`;
+  }
+  $('#vsCards').innerHTML = html;
+  history.replaceState(null, '', `#vs-${vs.a}-${vs.b}`);
+}
+fillWeaponSelect($('#aW')); fillWeaponSelect($('#bW'));
+for (const s of ['a', 'b']) $(`#${s}W`).onchange = e => setFighter(s, +e.target.value);
+$('#swap').onclick = () => { [vs.a, vs.b] = [vs.b, vs.a]; syncVsInputs(); renderVs(); };
+
+/* ---------- boot ---------- */
+(function boot() {
+  $('#ver').textContent = 'v' + DATA.meta.version;
+  $('#tgt').textContent = `${(DATA.meta.targetRadius * 2).toFixed(1)} u wide and ${DATA.meta.targetHeight} u tall`;
+  const mh = location.hash.match(/^#vs-(\d+)-(\d+)/);
+  if (mh && byId[+mh[1]] && byId[+mh[2]] && mh[1] !== mh[2]) { vs.a = +mh[1]; vs.b = +mh[2]; }
+  syncVsInputs();
+  applyShow();
+  renderAll();
+  if (mh) showTab('faceoff');
+})();
+</script>
+<script>/*__TREAT__*/</script>
+</body>
+</html>
