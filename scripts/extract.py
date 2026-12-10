@@ -114,17 +114,18 @@ def evaluate(shot_fn, angles, cap=None, combine='sum', blast=None):
         projs = shot_fn(a)
         trajs[a] = projs[0]['tr']
         tot = np.zeros_like(GRID); fmin = np.full_like(GRID, np.inf); fmax = np.full_like(GRID, -np.inf)
-        groups = {}
+        groups = {}; gfirst = {}
         for p in projs:
             dz = np.maximum(GRID - p['r'], 0)
             fr, y = along(p['tr'], dz)
             ok = ~np.isnan(fr) & (y >= -p['r'] - 1e-9) & (y <= TARGET_HEIGHT + p['r'])
-            if p.get('ha'):
-                ok &= np.abs(np.tan(math.radians(p['ha'])) * dz) <= TARGET_RADIUS + p['r']
+            if p.get('ha') or p.get('hx'):   # sideways angle, and sideways start offset
+                ok &= np.abs(p.get('hx', 0) + np.tan(math.radians(p.get('ha', 0))) * dz) <= TARGET_RADIUS + p['r']
             dmg = np.where(ok, p['dmg'](np.nan_to_num(fr), GRID), 0.0)
             if combine == 'groupmax':
                 g = p.get('group', 0)
                 groups[g] = np.maximum(groups.get(g, 0), dmg)
+                gfirst[g] = np.where(ok, np.minimum(gfirst.get(g, np.inf), np.nan_to_num(fr) + p.get('delay', 0)), gfirst.get(g, np.inf))
             else:
                 tot += dmg
             arrive = np.nan_to_num(fr) + p.get('delay', 0)
@@ -132,6 +133,9 @@ def evaluate(shot_fn, angles, cap=None, combine='sum', blast=None):
             fmax = np.where(ok, np.maximum(fmax, arrive), fmax)
         if combine == 'groupmax':
             tot = sum(groups.values()) if groups else tot
+            if len(gfirst) > 1:   # e.g. Dread Wringer's two blobs: the summed damage lands with the later group
+                fl = np.stack([np.where(np.isfinite(v), v, -np.inf) for v in gfirst.values()])
+                fmin = np.where(np.isfinite(fmin), fl.max(axis=0), fmin)
         else:   # summed projectiles (bubbles, pellets, arrows): damage is complete when the last one lands
             fmin = np.where(np.isfinite(fmax), fmax, fmin)
         if blast:   # explosion where the lead projectile ends (blasters, Explosher)
@@ -219,9 +223,13 @@ def dualies(name, p):
     w = p.get('WeaponParam', {}); rb = col_r(p.get('CollisionParam'), 0.25)
     rep = w.get('RepeatFrame', 6)
     modes = [shooter_mode('std', 'Standard', p['MoveParam'], p['DamageParam'], rb, 1, rep)]
-    if 'MoveLapOverParam' in p:
-        modes.append(shooter_mode('turret', 'After dodge roll (turret)', {**p['MoveParam'], **p['MoveLapOverParam']},
-                                  p.get('DamageLapOverParam', p['DamageParam']), rb, 1, w.get('LapOver_RepeatFrame', rep)))
+    # after a dodge roll: Glooga/Douser change their shot (MoveLapOverParam); the others fire faster
+    # (LapOver_RepeatFrame) and/or get a bigger hitbox (CollisionLapOverParam)
+    lrep = w.get('LapOver_RepeatFrame', rep)
+    lrb = col_r(p.get('CollisionLapOverParam') or None, rb)
+    if 'MoveLapOverParam' in p or lrep < rep or lrb != rb:
+        modes.append(shooter_mode('turret', 'After dodge roll (turret)', {**p['MoveParam'], **p.get('MoveLapOverParam', {})},
+                                  p.get('DamageLapOverParam', p['DamageParam']), lrb, 1, lrep))
     return modes
 
 
@@ -242,7 +250,7 @@ def splatling(name, p):
                              speed=mp.get('SpawnSpeedFirstLastAndSecond', mp.get('SpawnSpeed')))]
     dpf = dict(dp)
     if dp.get('ValueFullChargeMax'): dpf['ValueMax'] = dp['ValueFullChargeMax']
-    ch = w.get('ChargeFrame_First', 1)
+    ch = w.get('ChargeFrame_Second', w.get('ChargeFrame_First', 1))   # full charge = end of the second ring
     shots = max(1, round(w.get('MaxShootingFrame_Second', w.get('MaxShootingFrame_First', 40)) / rep))
     return [shooter_mode('charged', 'Fully charged', mp, dpf, rb, ch, rep,
                          speed=mp.get('SpawnSpeedFirstLastAndSecond', mp.get('SpawnSpeed')),
@@ -428,18 +436,23 @@ def stringer(name, p):
     bp = p['spl__BulletStringerParam']; wp = p['spl__WeaponStringerParam']
     mp = bp['MoveParam']; dp = bp['DamageParam']; cp = wp['ChargeParam']; sh = wp.get('ShotParam', {})
     rb = col_r(bp.get('CollisionParam'), 0.2)
-    n = sh.get('ArrowNum', 3); amax = sh.get('ArrowAngleMax', 8)
+    n = sh.get('ArrowNum', 3); margin = sh.get('ArrowMargin', 0.2)
     vertical = name == 'WeaponStringerExplosion'
     post = cp.get('PostDelayFrame', 10)
     modes = []
-    for key, label, spd, dmg, ch in [('full', 'Full charge', mp['SpawnSpeedMax'], dp.get('DirectHitDamageMax', 0), cp.get('ChargeFrameFullCharge', 60)),
-                                     ('partial', 'Partial charge', mp.get('SpawnSpeedMid', mp['SpawnSpeedMax']), dp.get('DirectHitDamageMin', 0), cp.get('ChargeFrameMidCharge', 30))]:
-        offs = [(-amax + 2 * amax * i / (n - 1)) / 2 if n > 1 else 0 for i in range(n)]
-        offs.sort(key=abs)
+    # the data's Max/Mid/Min arrow angles go with no charge / first ring / full charge (the reverse of the
+    # damage and speed names); a missing ArrowAngleMin is 0. Arrows leave ArrowMargin apart, and a negative
+    # angle aims them inward, so they cross (Wellstring) before spreading again.
+    for key, label, spd, dmg, ch, ang in [('full', 'Full charge', mp['SpawnSpeedMax'], dp.get('DirectHitDamageMax', 0), cp.get('ChargeFrameFullCharge', 60), sh.get('ArrowAngleMin', 0)),
+                                          ('partial', 'Partial charge', mp.get('SpawnSpeedMid', mp['SpawnSpeedMax']), dp.get('DirectHitDamageMid', dp.get('DirectHitDamageMin', 0)), cp.get('ChargeFrameMidCharge', 30), sh.get('ArrowAngleMid', sh.get('ArrowAngleMax', 8)))]:
+        ks = sorted((i - (n - 1) / 2 for i in range(n)), key=abs)   # arrow slots, centre first
+        arrows = [(k * margin, ang * k / (n - 1) if n > 1 else 0) for k in ks]   # (start offset, angle): fan spans ang
 
-        def fn(a, spd=spd, dmg=dmg, offs=offs):
-            return [P(sim(mp, spd, a + (o if vertical else 0)), rb, (lambda v: lambda fr, d: np.full_like(d, v, dtype=float))(dmg),
-                      ha=0 if vertical else o) for o in offs]
+        def fn(a, spd=spd, dmg=dmg, arrows=arrows):
+            v = lambda val: lambda fr, d: np.full_like(d, val, dtype=float)
+            if vertical:
+                return [P(sim(mp, spd, a + o, h=SHOT_HEIGHT + x), rb, v(dmg)) for x, o in arrows]
+            return [P(sim(mp, spd, a), rb, v(dmg), ha=o, hx=x) for x, o in arrows]
         modes.append(make_mode(key, label, fn, ch, ch + post,
                                dict(kind='stringer', arrows=n,
                                     note=f'{n} arrows fan out {"vertically" if vertical else "horizontally"}; damage counts arrows still overlapping the target. Delayed arrow explosions are not counted.')))

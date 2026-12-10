@@ -745,16 +745,18 @@ function syncVsInputs() {
   for (const s of ['a', 'b']) { $(`#${s}W`).value = vs[s] ?? ''; $(`#${s}Ico`).innerHTML = vs[s] == null ? '<span class="ico"></span>' : icon(byId[vs[s]]); }
 }
 
-/* Both players stand still at distance d0 and fire as soon as they can reach. Who splats first? */
+/* Both players stand still at distance d0 and fire as soon as they can reach, each aiming for the most
+   damage (best aim), so lobbed weapons such as the Explosher are not shown missing over the target's head. Who splats first? */
+const DUEL_AIM = true;
 function duel(mA, mB, d0) {
   const P = [mA, mB].map(m => ({m, hp: 1000, firing: false, start: 0, shot: 0, pend: [], deathT: null}));
-  if (P.every(p => !sample(p.m, d0, false))) return 'none';
+  if (P.every(p => !sample(p.m, d0, DUEL_AIM))) return 'none';
   for (let t = 0; t <= 900; t++) {
     P.forEach((p, i) => {
       if (p.deathT != null) return;
-      if (!p.firing && sample(p.m, d0, false)) { p.firing = true; p.start = t; }
+      if (!p.firing && sample(p.m, d0, DUEL_AIM)) { p.firing = true; p.start = t; }
       while (p.firing && p.start + shotTime(p.m, p.shot) <= t && p.shot < 400) {
-        const s = sample(p.m, d0, false);
+        const s = sample(p.m, d0, DUEL_AIM);
         if (s) P[1 - i].pend.push({t: t + Math.max(0, Math.round(s.frames)), dmg: s.dmg});
         p.shot++;
       }
@@ -796,7 +798,7 @@ function stripHtml(cells, xmax) {
 function renderVs() {
   const A = byId[vs.a], B = byId[vs.b];
   if (!A || !B) { $('#vsCards').innerHTML = `<div class="vcard empty">Pick a weapon for ${!A ? 'A' : 'B'} to see the matchup.</div>`; history.replaceState(null, '', location.pathname); return; }
-  const xmax = Math.ceil(Math.max(...[...A.modes, ...B.modes].map(m => reachOf(m, false)), 5) / 5) * 5 + 5;
+  const xmax = Math.ceil(Math.max(...[...A.modes, ...B.modes].map(m => reachOf(m, DUEL_AIM)), 5) / 5) * 5 + 5;
   const many = A.modes.length > 1 || B.modes.length > 1;
   let html = '';
   for (const ma of A.modes) for (const mb of B.modes) {
