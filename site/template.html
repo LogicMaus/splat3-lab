@@ -430,8 +430,10 @@ function sample(m, d, aimed) {
   if (i < 0 || i >= rows.length) return null;
   const r = rows[i];
   if (!r || r[1] <= 0) return null;
-  return {dmg: r[1], frames: r[2] ?? 0, angle: r[3]};
+  return {dmg: r[1], frames: r[2] ?? 0, angle: r[3], windup: r[4], mag: r[5]};
 }
+/* rows of a splatling's "charge just enough" mode carry their own charge and magazine */
+const atRow = (m, s) => s && s.windup != null ? {...m, first: s.windup, magazine: s.mag} : m;
 function bands(m, aimed, mode = st.color) {
   const out = []; let cur = null;
   for (const r of rowsOf(m, aimed)) {
@@ -458,7 +460,7 @@ function shotTime(m, i) {
 }
 function ttk(m, d, aimed) {
   const s = sample(m, d, aimed); if (!s) return null;
-  const n = stk(s.dmg); return {n, t: shotTime(m, n - 1) + s.frames, dmg: s.dmg, travel: s.frames};
+  const n = stk(s.dmg); return {n, t: shotTime(atRow(m, s), n - 1) + s.frames, dmg: s.dmg, travel: s.frames};
 }
 
 const WEIGHT = {Fast: 'Lightweight', Mid: 'Middleweight', Slow: 'Heavyweight'};
@@ -469,7 +471,7 @@ function icon(w) {
   return `<span class="ico" style="background:${c}"><span>${CLASS_ABBR[w.cls]}</span></span>`;
 }
 const SHORT = {std: '', flick: '', tap: 'Tap', hold: 'Hold', turret: 'Turret', charged: 'Charged', full: 'Full', partial: 'Partial',
-  vertical: 'Vert.', horizontal: 'Horiz.', ground: 'Ground', jump: 'Jump', long: 'Long', short: 'Short'};
+  vertical: 'Vert.', horizontal: 'Horiz.', ground: 'Ground', jump: 'Jump', long: 'Long', short: 'Short', enough: 'Enough', ring: 'Ring'};
 const W = DATA.weapons.slice().sort((a, b) => CLASS_ORDER.indexOf(a.cls) - CLASS_ORDER.indexOf(b.cls) || a.id - b.id);
 const byId = Object.fromEntries(W.map(w => [w.id, w]));
 const SCALE_MAX = Math.ceil(Math.max(...W.flatMap(w => w.modes.map(m => m.reach))) / 5) * 5;
@@ -636,7 +638,7 @@ function openDetail(id, mi) {
       ['Reach (straight)', fmtD(m.flatReach)],
       ['Reach (best aim)', fmtD(m.reach) + (m.bestAngle ? ` · ${m.bestAngle > 0 ? '+' : ''}${m.bestAngle}°` : '')],
       ['Max damage', hp(Math.max(...rowsOf(m, aimed).map(r => r[1]))) + ' HP'],
-      [m.windup ? 'Charge / wind-up' : 'First hit leaves after', `${m.first} f (${sec(m.first)})`],
+      [m.windup ? 'Charge / wind-up' : 'First hit leaves after', m.windupRange ? `${m.windupRange[0]}–${m.windupRange[1]} f` : `${m.first} f (${sec(m.first)})`],
       ['Time between ' + (m.kind === 'swing' ? 'swings' : 'shots'), `${m.interval} f` + (fr ? ` · ${fr.toFixed(fr < 10 ? 1 : 0)}/s` : '')],
     ];
     if (m.kind === 'blaster') stats.push(['Explodes at', fmtD(m.burstDist)], ['Blast radius', fmtD(m.blastRadius) + ` · ${hp(m.blast[0][1])}→${hp(m.blast[m.blast.length - 1][1])}`], ['Direct hit', hp(m.direct) + ' HP']);
@@ -749,13 +751,13 @@ function syncVsInputs() {
    damage (best aim), so lobbed weapons such as the Explosher are not shown missing over the target's head. Who splats first? */
 const DUEL_AIM = true;
 function duel(mA, mB, d0) {
-  const P = [mA, mB].map(m => ({m, hp: 1000, firing: false, start: 0, shot: 0, pend: [], deathT: null}));
+  const P = [mA, mB].map(m => ({m, em: atRow(m, sample(m, d0, DUEL_AIM)), hp: 1000, firing: false, start: 0, shot: 0, pend: [], deathT: null}));
   if (P.every(p => !sample(p.m, d0, DUEL_AIM))) return 'none';
   for (let t = 0; t <= 900; t++) {
     P.forEach((p, i) => {
       if (p.deathT != null) return;
       if (!p.firing && sample(p.m, d0, DUEL_AIM)) { p.firing = true; p.start = t; }
-      while (p.firing && p.start + shotTime(p.m, p.shot) <= t && p.shot < 400) {
+      while (p.firing && p.start + shotTime(p.em, p.shot) <= t && p.shot < 400) {
         const s = sample(p.m, d0, DUEL_AIM);
         if (s) P[1 - i].pend.push({t: t + Math.max(0, Math.round(s.frames)), dmg: s.dmg});
         p.shot++;

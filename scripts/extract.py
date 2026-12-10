@@ -250,11 +250,55 @@ def splatling(name, p):
                              speed=mp.get('SpawnSpeedFirstLastAndSecond', mp.get('SpawnSpeed')))]
     dpf = dict(dp)
     if dp.get('ValueFullChargeMax'): dpf['ValueMax'] = dp['ValueFullChargeMax']
-    ch = w.get('ChargeFrame_Second', w.get('ChargeFrame_First', 1))   # full charge = end of the second ring
-    shots = max(1, round(w.get('MaxShootingFrame_Second', w.get('MaxShootingFrame_First', 40)) / rep))
-    return [shooter_mode('charged', 'Fully charged', mp, dpf, rb, ch, rep,
-                         speed=mp.get('SpawnSpeedFirstLastAndSecond', mp.get('SpawnSpeed')),
-                         extra=dict(windup=ch, magazine=shots))]
+    f1 = w.get('ChargeFrame_First', 1); f2 = w.get('ChargeFrame_Second', f1)   # full charge = end of the second ring
+    d1 = w.get('MaxShootingFrame_First', 40); d2 = w.get('MaxShootingFrame_Second', d1)
+    ss = mp.get('SpawnSpeed', 1); fls = mp.get('SpawnSpeedFirstLastAndSecond', ss)
+    shots = max(1, round(d2 / rep))
+    full = shooter_mode('charged', 'Fully charged', mp, dpf, rb, f2, rep, speed=fls, extra=dict(windup=f2, magazine=shots))
+    return [full, splatling_enough(mp, dp, dpf, rb, rep, f1, f2, d1, d2, ss, fls, full)]
+
+
+def splatling_enough(mp, dp, dpf, rb, rep, f1, f2, d1, d2, ss, fls, full):
+    """A splatling can be let go at any point of its charge. Shot speed (so range) grows from SpawnSpeed to
+    SpawnSpeedFirstLastAndSecond over the first ring (Inkipedia: Hydra 1.05 -> 2.4), firing time grows to
+    MaxShootingFrame_First at the first ring and MaxShootingFrame_Second at full charge, and only a full charge
+    gets ValueFullChargeMax. For every distance this picks the shortest charge that still splats in one burst.
+    Rows carry that charge and its magazine as columns 5 and 6."""
+    speed = lambda c: ss + (fls - ss) * min(c / f1, 1.0)
+    dur = lambda c: d1 * c / f1 if c <= f1 else d1 + (d2 - d1) * (c - f1) / max(1, f2 - f1)
+    mag = lambda c: max(1, round(dur(c) / rep))
+    curves = {}
+    def curve_for(c):
+        key = (round(speed(c), 6), c == f2)
+        if key not in curves:
+            dd = dpf if c == f2 else dp; sp = speed(c)
+            fn = lambda a: [P(sim(mp, sp, a), rb, lambda fr, d: falloff(dd, fr))]
+            curves[key] = (evaluate(fn, ANGLES)[:3], evaluate(fn, [0])[:3])
+        return curves[key]
+    stk = lambda v: 1 if v >= 1000 else math.ceil(1000 / v - 1e-9)
+    out = {}
+    for aimed in (True, False):
+        rows = []
+        for i, g in enumerate(GRID):
+            best = None
+            for c in range(1, f2 + 1):
+                bd, bf, ba = curve_for(c)[0 if aimed else 1]
+                v = round(float(bd[i]), 1)
+                if v <= 0: continue
+                n = stk(v)
+                if n > mag(c) and c < f2: continue
+                t = c + (n - 1) * rep + float(bf[i])
+                if best is None or t < best[0] - 1e-9: best = (t, c, v, float(bf[i]), ba[i])
+            if best is None: break
+            t, c, v, fr, a = best
+            rows.append([float(g), v, round(fr, 1), (None if np.isnan(a) else int(a)) if aimed else None, c, mag(c)])
+        out[aimed] = rows
+    m = dict(full, key='enough', label='Charge just enough', dmg=out[True], dmgFlat=out[False],
+             reach=full['reach'], flatReach=full['flatReach'])
+    ws = [r[4] for r in out[True]]
+    m.update(windup=f2, magazine=mag(f2), windupRange=[min(ws), max(ws)],
+             note='Charged only as long as it takes to splat at each distance: a longer charge fires for longer and, up to the first ring, shoots farther.')
+    return m
 
 
 def blaster(name, p):
@@ -284,9 +328,19 @@ def charger(name, p):
     muzzle = p.get('WeaponKeepChargeParam', {}).get('MuzzleLocalPos', {}).get('Z', 2.0)
     rb = col_r(p.get('CollisionParam'), 0.125)
     pencil = name == 'WeaponChargerPencil'
+    levels = [('full', 'Full charge', mv['DistanceFullCharge'], dp['ValueFullCharge'], mv.get('SpawnSpeedFullCharge', 4.8), full),
+              ('tap', 'Tap shot', mv['DistanceMinCharge'], dp['ValueMinCharge'], mv.get('SpawnSpeedMinCharge', 2.4), mn)]
+    # a partial charge scales damage, distance and speed linearly from the tap shot to just before full charge
+    # (Goo Tuber: 40 -> 130, so 100 at 50 frames, its first ring). Where a partial charge can reach 100,
+    # add the shortest charge that does.
+    vmin, vmax = dp['ValueMinCharge'], dp.get('ValueMaxCharge', dp['ValueMinCharge'])
+    if vmax >= 1000 > vmin:
+        c = mn + math.ceil((1000 - vmin) / (vmax - vmin) * (full - mn) - 1e-9)
+        lerp = lambda a, b: a + (b - a) * (c - mn) / (full - mn)
+        levels.insert(1, ('ring', 'First ring (100 damage)', lerp(mv['DistanceMinCharge'], mv.get('DistanceMaxCharge', mv['DistanceFullCharge'])),
+                          max(1000, round(lerp(vmin, vmax))), lerp(mv.get('SpawnSpeedMinCharge', 2.4), mv.get('SpawnSpeedMaxCharge', 4.8)), c))
     modes = []
-    for key, label, dist, dmg, spd, ch in [('full', 'Full charge', mv['DistanceFullCharge'], dp['ValueFullCharge'], mv.get('SpawnSpeedFullCharge', 4.8), full),
-                                           ('tap', 'Tap shot', mv['DistanceMinCharge'], dp['ValueMinCharge'], mv.get('SpawnSpeedMinCharge', 2.4), mn)]:
+    for key, label, dist, dmg, spd, ch in levels:
         reach = dist + muzzle + rb
         n = int(math.floor(reach / STEP + 1e-9))
         rows = [[round(i * STEP, 2), dmg, round(max(0, i * STEP - muzzle) / spd, 1)] for i in range(n + 1)]
@@ -446,7 +500,9 @@ def stringer(name, p):
     for key, label, spd, dmg, ch, ang in [('full', 'Full charge', mp['SpawnSpeedMax'], dp.get('DirectHitDamageMax', 0), cp.get('ChargeFrameFullCharge', 60), sh.get('ArrowAngleMin', 0)),
                                           ('partial', 'Partial charge', mp.get('SpawnSpeedMid', mp['SpawnSpeedMax']), dp.get('DirectHitDamageMid', dp.get('DirectHitDamageMin', 0)), cp.get('ChargeFrameMidCharge', 30), sh.get('ArrowAngleMid', sh.get('ArrowAngleMax', 8)))]:
         ks = sorted((i - (n - 1) / 2 for i in range(n)), key=abs)   # arrow slots, centre first
-        arrows = [(k * margin, ang * k / (n - 1) if n > 1 else 0) for k in ks]   # (start offset, angle): fan spans ang
+        # (start offset, angle): the outer arrows tilt by the full angle, so the fan spans twice it. This wider
+        # reading matches play (Wellstring: all 5 meet at the first ring, far apart again at full charge).
+        arrows = [(k * margin, ang * k / ((n - 1) / 2) if n > 1 else 0) for k in ks]
 
         def fn(a, spd=spd, dmg=dmg, arrows=arrows):
             v = lambda val: lambda fr, d: np.full_like(d, val, dtype=float)
