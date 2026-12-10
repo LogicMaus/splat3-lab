@@ -255,49 +255,75 @@ def splatling(name, p):
     ss = mp.get('SpawnSpeed', 1); fls = mp.get('SpawnSpeedFirstLastAndSecond', ss)
     shots = max(1, round(d2 / rep))
     full = shooter_mode('charged', 'Fully charged', mp, dpf, rb, f2, rep, speed=fls, extra=dict(windup=f2, magazine=shots))
-    return [full, splatling_enough(mp, dp, dpf, rb, rep, f1, f2, d1, d2, ss, fls, full)]
+    return [splatling_enough(w, mp, dp, dpf, rb, rep, f1, f2, d1, d2, ss, fls, full)]
 
 
-def splatling_enough(mp, dp, dpf, rb, rep, f1, f2, d1, d2, ss, fls, full):
-    """A splatling can be let go at any point of its charge. Shot speed (so range) grows from SpawnSpeed to
-    SpawnSpeedFirstLastAndSecond over the first ring (Inkipedia: Hydra 1.05 -> 2.4), firing time grows to
-    MaxShootingFrame_First at the first ring and MaxShootingFrame_Second at full charge, and only a full charge
-    gets ValueFullChargeMax. For every distance this picks the shortest charge that still splats in one burst.
-    Rows carry that charge and its magazine as columns 5 and 6."""
+def splatling_enough(w, mp, dp, dpf, rb, rep, f1, f2, d1, d2, ss, fls, full):
+    """A splatling can be let go at any point of its charge, and the player lets go as soon as enough bullets are
+    loaded to splat. Shot speed (so range) grows from SpawnSpeed to SpawnSpeedFirstLastAndSecond over the first
+    ring (Inkipedia: Hydra 1.05 -> 2.4), firing time grows to MaxShootingFrame_First at the first ring and
+    MaxShootingFrame_Second at full charge, and only a full charge gets ValueFullChargeMax.
+    Not every bullet lands: each one strays sideways by up to Stand_DegSwerve and up or down by up to
+    PitchDegSwerve, and its speed varies by up to SpawnSpeedRandomRate, so some fall short. Each is taken as evenly
+    spread over its whole range (the cautious reading: the game sends most shots to a tighter inner reticle).
+    The share of bullets that land sets how many must be fired, on average, for the hits a splat needs.
+    For every distance this picks the charge and aim that splat soonest.
+    Rows: [distance, damage per hit, frames, angle, charge, magazine, bullets fired to splat]."""
+    sw = w.get('Stand_DegSwerve', 0); pitch = w.get('PitchDegSwerve', 0); rr = mp.get('SpawnSpeedRandomRate', 0)
+    U = (-1, -0.5, 0, 0.5, 1)
     speed = lambda c: ss + (fls - ss) * min(c / f1, 1.0)
     dur = lambda c: d1 * c / f1 if c <= f1 else d1 + (d2 - d1) * (c - f1) / max(1, f2 - f1)
     mag = lambda c: max(1, round(dur(c) / rep))
+    dz = np.maximum(GRID - rb, 0)
+    # sideways: share of a +-sw fan that still crosses a target TARGET_RADIUS wide
+    ph = np.ones_like(GRID) if sw <= 0 else np.minimum(1.0, np.degrees(np.arctan((TARGET_RADIUS + rb) / np.maximum(dz, 1e-6))) / sw)
+    hits = {}
+    def hit(s, a):
+        key = (round(s, 3), round(a, 3))
+        if key not in hits:
+            fr, y = along(sim(mp, s, a), dz)
+            ok = ~np.isnan(fr) & (y >= -rb - 1e-9) & (y <= TARGET_HEIGHT + rb)
+            hits[key] = (ok, np.nan_to_num(fr))
+        return hits[key]
     curves = {}
-    def curve_for(c):
-        key = (round(speed(c), 6), c == f2)
+    def curve_for(c, a):
+        key = (round(speed(c), 2), c == f2, a)
         if key not in curves:
-            dd = dpf if c == f2 else dp; sp = speed(c)
-            fn = lambda a: [P(sim(mp, sp, a), rb, lambda fr, d: falloff(dd, fr))]
-            curves[key] = (evaluate(fn, ANGLES)[:3], evaluate(fn, [0])[:3])
+            sp = round(speed(c), 2); dd = dpf if c == f2 else dp
+            oks, frs = zip(*[hit(sp * (1 + rr * u), a + pitch * q) for u in U for q in U])
+            oks = np.array(oks, dtype=float); frs = np.array(frs)
+            pv = oks.mean(axis=0)
+            fr = np.where(pv > 0, (frs * oks).sum(axis=0) / np.maximum(oks.sum(axis=0), 1), np.nan)
+            dmg = np.where(pv > 0, falloff(dd, np.nan_to_num(fr)), 0.0)
+            curves[key] = (pv * ph, dmg, fr)
         return curves[key]
-    stk = lambda v: 1 if v >= 1000 else math.ceil(1000 / v - 1e-9)
     out = {}
     for aimed in (True, False):
+        bt = np.full_like(GRID, np.inf); bc = np.zeros_like(GRID); bv = np.zeros_like(GRID)
+        bfr = np.zeros_like(GRID); ba = np.zeros_like(GRID); bk = np.zeros_like(GRID)
+        for c in range(1, f2 + 1):
+            for a in (ANGLES if aimed else [0]):
+                p, dmg, fr = curve_for(c, a)
+                v = np.round(dmg, 1)
+                live = (p > 1e-6) & (v > 0)
+                n = np.where(v >= 1000, 1, np.ceil(1000 / np.where(live, v, 1) - 1e-9))
+                k = np.ceil(n / np.where(live, p, 1) - 1e-9)
+                live &= (k <= mag(c)) | (c == f2)   # not enough loaded yet; a full charge refires if it must
+                t = np.where(live, c + (k - 1) * rep + np.nan_to_num(fr), np.inf)
+                better = t < bt - 1e-9
+                bt = np.where(better, t, bt); bc = np.where(better, c, bc); bv = np.where(better, v, bv)
+                bfr = np.where(better, fr, bfr); ba = np.where(better, a, ba); bk = np.where(better, k, bk)
         rows = []
         for i, g in enumerate(GRID):
-            best = None
-            for c in range(1, f2 + 1):
-                bd, bf, ba = curve_for(c)[0 if aimed else 1]
-                v = round(float(bd[i]), 1)
-                if v <= 0: continue
-                n = stk(v)
-                if n > mag(c) and c < f2: continue
-                t = c + (n - 1) * rep + float(bf[i])
-                if best is None or t < best[0] - 1e-9: best = (t, c, v, float(bf[i]), ba[i])
-            if best is None: break
-            t, c, v, fr, a = best
-            rows.append([float(g), v, round(fr, 1), (None if np.isnan(a) else int(a)) if aimed else None, c, mag(c)])
+            if not np.isfinite(bt[i]): break
+            c = int(bc[i])
+            rows.append([float(g), float(bv[i]), round(float(bfr[i]), 1), int(ba[i]) if aimed else None, c, mag(c), int(bk[i])])
         out[aimed] = rows
     m = dict(full, key='enough', label='Charge just enough', dmg=out[True], dmgFlat=out[False],
-             reach=full['reach'], flatReach=full['flatReach'])
+             reach=out[True][-1][0] if out[True] else 0, flatReach=out[False][-1][0] if out[False] else 0)
     ws = [r[4] for r in out[True]]
     m.update(windup=f2, magazine=mag(f2), windupRange=[min(ws), max(ws)],
-             note='Charged only as long as it takes to splat at each distance: a longer charge fires for longer and, up to the first ring, shoots farther.')
+             note='Let go as soon as enough bullets are loaded to splat at each distance. Bullets stray and some fall short, so more are fired than land.')
     return m
 
 
@@ -493,26 +519,58 @@ def stringer(name, p):
     n = sh.get('ArrowNum', 3); margin = sh.get('ArrowMargin', 0.2)
     vertical = name == 'WeaponStringerExplosion'
     post = cp.get('PostDelayFrame', 10)
-    modes = []
-    # the data's Max/Mid/Min arrow angles go with no charge / first ring / full charge (the reverse of the
-    # damage and speed names); a missing ArrowAngleMin is 0. Arrows leave ArrowMargin apart, and a negative
-    # angle aims them inward, so they cross (Wellstring) before spreading again.
-    for key, label, spd, dmg, ch, ang in [('full', 'Full charge', mp['SpawnSpeedMax'], dp.get('DirectHitDamageMax', 0), cp.get('ChargeFrameFullCharge', 60), sh.get('ArrowAngleMin', 0)),
-                                          ('partial', 'Partial charge', mp.get('SpawnSpeedMid', mp['SpawnSpeedMax']), dp.get('DirectHitDamageMid', dp.get('DirectHitDamageMin', 0)), cp.get('ChargeFrameMidCharge', 30), sh.get('ArrowAngleMid', sh.get('ArrowAngleMax', 8)))]:
-        ks = sorted((i - (n - 1) / 2 for i in range(n)), key=abs)   # arrow slots, centre first
-        # (start offset, angle): the outer arrows tilt by the full angle, so the fan spans twice it. This wider
-        # reading matches play (Wellstring: all 5 meet at the first ring, far apart again at full charge).
-        arrows = [(k * margin, ang * k / ((n - 1) / 2) if n > 1 else 0) for k in ks]
+    mn = cp.get('ChargeFrameMinCharge', 8); md = cp.get('ChargeFrameMidCharge', 30); fc = cp.get('ChargeFrameFullCharge', 60)
+    # Damage, speed and spread all change gradually while charging: from the tap shot (ChargeFrameMinCharge) to the
+    # first ring (ChargeFrameMidCharge), then on to full charge. Damage and speed go Min -> Mid -> Max; the arrow
+    # angle goes the other way, Max -> Mid -> Min (a missing ArrowAngleMin is 0). Arrows leave ArrowMargin apart,
+    # and a negative angle aims them inward, so they cross (Wellstring) before spreading again.
+    def at(c, lo, mid, hi):
+        if c <= mn: return lo
+        if c <= md: return lo + (mid - lo) * (c - mn) / max(1, md - mn)
+        return mid + (hi - mid) * (min(c, fc) - md) / max(1, fc - md)
+    dmg_at = lambda c: at(c, dp.get('DirectHitDamageMin', 0), dp.get('DirectHitDamageMid', dp.get('DirectHitDamageMin', 0)), dp.get('DirectHitDamageMax', 0))
+    spd_at = lambda c: at(c, mp.get('SpawnSpeedMin', mp['SpawnSpeedMax']), mp.get('SpawnSpeedMid', mp['SpawnSpeedMax']), mp['SpawnSpeedMax'])
+    ang_at = lambda c: at(c, sh.get('ArrowAngleMax', 8), sh.get('ArrowAngleMid', sh.get('ArrowAngleMax', 8)), sh.get('ArrowAngleMin', 0))
+    ks = sorted((i - (n - 1) / 2 for i in range(n)), key=abs)   # arrow slots, centre first
 
-        def fn(a, spd=spd, dmg=dmg, arrows=arrows):
-            v = lambda val: lambda fr, d: np.full_like(d, val, dtype=float)
+    def shot(c):
+        spd, dmg, ang = spd_at(c), dmg_at(c), ang_at(c)
+        # (start offset, angle): the outer arrows tilt by the full angle, so the fan spans twice it. This wider
+        # reading matches play (Wellstring: arrows start far apart, meet mid-charge, far apart again at full charge).
+        arrows = [(k * margin, ang * k / ((n - 1) / 2) if n > 1 else 0) for k in ks]
+        v = lambda fr, d: np.full_like(d, dmg, dtype=float)
+        def fn(a):
             if vertical:
-                return [P(sim(mp, spd, a + o, h=SHOT_HEIGHT + x), rb, v(dmg)) for x, o in arrows]
-            return [P(sim(mp, spd, a), rb, v(dmg), ha=o, hx=x) for x, o in arrows]
-        modes.append(make_mode(key, label, fn, ch, ch + post,
-                               dict(kind='stringer', arrows=n,
-                                    note=f'{n} arrows fan out {"vertically" if vertical else "horizontally"}; damage counts arrows still overlapping the target. Delayed arrow explosions are not counted.')))
-    return modes
+                return [P(sim(mp, spd, a + o, h=SHOT_HEIGHT + x), rb, v) for x, o in arrows]
+            return [P(sim(mp, spd, a), rb, v, ha=o, hx=x) for x, o in arrows]
+        return fn
+    note = f'{n} arrows fan out {"vertically" if vertical else "horizontally"}; damage counts arrows still overlapping the target. Delayed arrow explosions are not counted.'
+    full = make_mode('full', 'Full charge', shot(fc), fc, fc + post, dict(kind='stringer', arrows=n, note=note))
+    part = make_mode('partial', 'Partial charge', shot(md), md, md + post, dict(kind='stringer', arrows=n, note=note))
+    # The partial mode is the best charge short of full at each distance: the one that splats soonest, counting
+    # follow-up shots (each a fresh charge plus PostDelayFrame) when one shot is not enough.
+    stk = lambda v: 1 if v >= 1000 else math.ceil(1000 / v - 1e-9)
+    curves = {c: (evaluate(shot(c), ANGLES)[:3], evaluate(shot(c), [0])[:3]) for c in range(mn, fc)}
+    out = {}
+    for aimed in (True, False):
+        rows = []
+        for i, g in enumerate(GRID):
+            best = None
+            for c, cv in curves.items():
+                bd, bf, ba = cv[0 if aimed else 1]
+                v = round(float(bd[i]), 1)
+                if v <= 0: continue
+                t = c + (stk(v) - 1) * (c + post) + float(bf[i])
+                if best is None or t < best[0] - 1e-9: best = (t, c, v, float(bf[i]), ba[i])
+            if best is None: break
+            t, c, v, fr, a = best
+            rows.append([float(g), v, round(fr, 1), (None if np.isnan(a) else int(a)) if aimed else None, c])
+        out[aimed] = rows
+    part.update(dmg=out[True], dmgFlat=out[False], reach=out[True][-1][0] if out[True] else 0,
+                flatReach=out[False][-1][0] if out[False] else 0, post=post)
+    ws = [r[4] for r in out[True]]
+    if ws: part['windupRange'] = [min(ws), max(ws)]
+    return [full, part]
 
 
 def splatana(name, p):

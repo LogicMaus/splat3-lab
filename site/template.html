@@ -406,9 +406,9 @@ const THRESH = [
   {min: 100 + ARMOR.squidRoll, hex: '#ff4fb0', short: `${100 + ARMOR.squidRoll}+`, label: null},
   {min: 100 + ARMOR.zipcaster, hex: '#b78cff', short: `${100 + ARMOR.zipcaster}+`, label: null},
 ];
-const bandKey = (dmg, mode = st.color) => {
+const bandKey = (dmg, mode = st.color, need) => {
   if (!(dmg > 0)) return 0;
-  if (mode === 'hits') return Math.min(stk(dmg), 8);
+  if (mode === 'hits') return Math.min(need ?? stk(dmg), 8);
   let i = 0; THRESH.forEach((t, j) => { if (dmg >= t.min * 10 - 1e-6) i = j; }); return 100 + i;
 };
 const bandHex = k => k >= 100 ? THRESH[k - 100].hex : KHEX(k);
@@ -430,14 +430,16 @@ function sample(m, d, aimed) {
   if (i < 0 || i >= rows.length) return null;
   const r = rows[i];
   if (!r || r[1] <= 0) return null;
-  return {dmg: r[1], frames: r[2] ?? 0, angle: r[3], windup: r[4], mag: r[5]};
+  return {dmg: r[1], frames: r[2] ?? 0, angle: r[3], windup: r[4], mag: r[5], need: r[6]};
 }
-/* rows of a splatling's "charge just enough" mode carry their own charge and magazine */
-const atRow = (m, s) => s && s.windup != null ? {...m, first: s.windup, magazine: s.mag} : m;
+/* rows of a splatling's or stringer's best-charge mode carry their own charge (and magazine); a stringer's
+   follow-up shot is a fresh charge plus its recovery. need = bullets fired to splat when not all of them land */
+const atRow = (m, s) => s && s.windup != null ? {...m, first: s.windup, magazine: s.mag, ...(m.post != null ? {interval: s.windup + m.post} : {})} : m;
+const hitsOf = s => s.need ?? stk(s.dmg);
 function bands(m, aimed, mode = st.color) {
   const out = []; let cur = null;
   for (const r of rowsOf(m, aimed)) {
-    const k = bandKey(r[1], mode);
+    const k = bandKey(r[1], mode, r[6]);
     if (!cur || cur.k !== k) { cur && out.push(cur); cur = {k, from: r[0], to: r[0], lo: r[1], hi: r[1]}; }
     cur.to = r[0] + STEP; cur.lo = Math.min(cur.lo, r[1]); cur.hi = Math.max(cur.hi, r[1]);
   }
@@ -460,7 +462,7 @@ function shotTime(m, i) {
 }
 function ttk(m, d, aimed) {
   const s = sample(m, d, aimed); if (!s) return null;
-  const n = stk(s.dmg); return {n, t: shotTime(atRow(m, s), n - 1) + s.frames, dmg: s.dmg, travel: s.frames};
+  const n = hitsOf(s); return {n, t: shotTime(atRow(m, s), n - 1) + s.frames, dmg: s.dmg, travel: s.frames};
 }
 
 const WEIGHT = {Fast: 'Lightweight', Mid: 'Middleweight', Slow: 'Heavyweight'};
@@ -510,8 +512,8 @@ function readout(m) {
   let dmg;
   if (!s) dmg = `<span class="dv"><span class="k">—</span></span>`;
   else {
-    const k = bandKey(s.dmg);
-    dmg = `<span class="dv"><b style="color:${bandHex(k)}">${hp(s.dmg)}</b> <span class="k">${st.color === 'hits' ? KLBL(stk(s.dmg)) : bandShort(k)}</span></span>`;
+    const k = bandKey(s.dmg, st.color, s.need);
+    dmg = `<span class="dv"><b style="color:${bandHex(k)}">${hp(s.dmg)}</b> <span class="k">${st.color === 'hits' ? KLBL(hitsOf(s)) : bandShort(k)}</span></span>`;
   }
   return rng + dmg;   // both slots always rendered; the Show toggle only hides one, so nothing shifts
 }
@@ -563,7 +565,7 @@ function showTip(e, track) {
   let h = `<b>${esc(w.name)}</b>${w.modes.length > 1 ? ' · ' + esc(mname(m)) : ''}<br>${fmtD(d)}<br>`;
   if (s) {
     const t = ttk(m, d, aimed);
-    h += `Damage <b>${hp(s.dmg)}</b> per ${m.kind === 'swing' ? 'swing' : m.kind === 'brella' ? 'blast' : 'hit'} → <b>${KLBL(stk(s.dmg))}</b><br>` +
+    h += `Damage <b>${hp(s.dmg)}</b> per ${m.kind === 'swing' ? 'swing' : m.kind === 'brella' ? 'blast' : 'hit'} → <b>${KLBL(hitsOf(s))}</b><br>` +
       (st.color === 'dmg' ? `<span style="color:${bandHex(bandKey(s.dmg))}">${esc(bandLabel(bandKey(s.dmg)))}</span><br>` : '') +
       `Arrives after ${s.frames.toFixed(0)}f · splat in ~${t.t.toFixed(0)}f (${sec(t.t)})` + (aimed && s.angle != null && s.angle !== 0 ? `<br>Aim ${s.angle > 0 ? '+' : ''}${s.angle}°` : '');
   } else h += 'Out of range';
@@ -759,7 +761,9 @@ function duel(mA, mB, d0) {
       if (!p.firing && sample(p.m, d0, DUEL_AIM)) { p.firing = true; p.start = t; }
       while (p.firing && p.start + shotTime(p.em, p.shot) <= t && p.shot < 400) {
         const s = sample(p.m, d0, DUEL_AIM);
-        if (s) P[1 - i].pend.push({t: t + Math.max(0, Math.round(s.frames)), dmg: s.dmg});
+        // when not every bullet lands, spread the hits a splat needs evenly over the bullets it takes
+        const land = s && s.need ? Math.floor((p.shot + 1) * stk(s.dmg) / s.need) - Math.floor(p.shot * stk(s.dmg) / s.need) : 1;
+        if (s && land) P[1 - i].pend.push({t: t + Math.max(0, Math.round(s.frames)), dmg: s.dmg * land});
         p.shot++;
       }
     });
