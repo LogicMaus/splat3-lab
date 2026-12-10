@@ -233,7 +233,6 @@ def dualies(name, p):
     return modes
 
 
-SPLAT_NOTE = 'Let go as soon as enough bullets are loaded to splat at each distance. Bullets stray and some fall short, so more are fired than land.'
 BALLPOINT_SHORT_BULLETS = 10   # Inkipedia: after firing 10 bullets the Ballpoint switches to long range
 
 
@@ -260,21 +259,19 @@ def splatling(name, p):
         long_ = charge_mode(lshape, mp=vmp, dp=vdp, dpf=vdp, rb=rb, rep=vrep, f2=f2, speed=lambda c: lspd,
                             loaded=lambda c: int(max(0, math.floor((dur(c) - lr_off) / vrep) + 1)) if dur(c) > lr_off else 0,
                             spread=spread({**vsp, 'Stand_DegSwerve': vsp.get('Stand_DegSwerve', w.get('Stand_DegSwerve', 0))}, vmp),
-                            offset=lr_off, refire=True,
-                            note=f'Charged long enough to switch to long range after its {nshort} short-range bullets, then let go as soon as enough long-range bullets are loaded to splat. Bullets stray and some fall short, so more are fired than land.')
+                            offset=lr_off, refire=True)
         short = charge_mode(sshape, mp=mp, dp=dp, dpf=dp, rb=rb, rep=rep, f2=f2, speed=lambda c: sspd,
                             loaded=lambda c: min(nshort, max(1, round(dur(c) / rep))),
-                            spread=spread(w, mp), offset=0, refire=False,
-                            note=f'Let go as soon as enough of its {nshort} short-range bullets are loaded to splat. Bullets stray and some fall short, so more are fired than land.')
+                            spread=spread(w, mp), offset=0, refire=False)
         return [long_, short]
     full = shooter_mode('charged', 'Charged', mp, dpf, rb, f2, rep, speed=fls)
     # shot speed (so range) grows from SpawnSpeed to SpawnSpeedFirstLastAndSecond over the first ring
     # (Inkipedia: Hydra 1.05 -> 2.4); only a full charge gets ValueFullChargeMax
     return [charge_mode(full, mp=mp, dp=dp, dpf=dpf, rb=rb, rep=rep, f2=f2, speed=lambda c: ss + (fls - ss) * min(c / f1, 1.0),
-                        loaded=lambda c: max(1, round(dur(c) / rep)), spread=spread(w, mp), offset=0, refire=True, note=SPLAT_NOTE)]
+                        loaded=lambda c: max(1, round(dur(c) / rep)), spread=spread(w, mp), offset=0, refire=True)]
 
 
-def charge_mode(shape, mp, dp, dpf, rb, rep, f2, speed, loaded, spread, offset, refire, note):
+def charge_mode(shape, mp, dp, dpf, rb, rep, f2, speed, loaded, spread, offset, refire):
     """A splatling can be let go at any point of its charge, and the player lets go as soon as enough bullets are
     loaded to splat. Not every bullet lands: each one strays sideways by up to Stand_DegSwerve and up or down by up
     to PitchDegSwerve, and its speed varies by up to SpawnSpeedRandomRate, so some fall short. Each is taken as evenly
@@ -335,7 +332,7 @@ def charge_mode(shape, mp, dp, dpf, rb, rep, f2, speed, loaded, spread, offset, 
     m = dict(shape, dmg=out[True], dmgFlat=out[False],
              reach=out[True][-1][0] if out[True] else 0, flatReach=out[False][-1][0] if out[False] else 0)
     ws = [r[4] for r in out[True]]
-    m.update(windup=f2 + offset, magazine=loaded(f2), note=note)
+    m.update(windup=f2 + offset, magazine=loaded(f2))
     if ws: m['windupRange'] = [min(ws), max(ws)]
     return m
 
