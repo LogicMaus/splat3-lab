@@ -528,7 +528,6 @@ def stringer(name, p):
     mp = bp['MoveParam']; dp = bp['DamageParam']; cp = wp['ChargeParam']; sh = wp.get('ShotParam', {})
     rb = col_r(bp.get('CollisionParam'), 0.2)
     n = sh.get('ArrowNum', 3); margin = sh.get('ArrowMargin', 0.2)
-    vertical = name == 'WeaponStringerExplosion'
     post = cp.get('PostDelayFrame', 10)
     mn = cp.get('ChargeFrameMinCharge', 8); md = cp.get('ChargeFrameMidCharge', 30); fc = cp.get('ChargeFrameFullCharge', 60)
     # Damage, speed and spread all change gradually while charging: from the tap shot (ChargeFrameMinCharge) to the
@@ -547,15 +546,14 @@ def stringer(name, p):
     def shot(c):
         spd, dmg, ang = spd_at(c), dmg_at(c), ang_at(c)
         # (start offset, angle): the outer arrows tilt by the full angle, so the fan spans twice it. This wider
-        # reading matches play (Wellstring: arrows start far apart, meet mid-charge, far apart again at full charge).
+        # reading matches play (Wellstring: arrows start far apart, meet at the first ring, far apart again at full charge).
         arrows = [(k * margin, ang * k / ((n - 1) / 2) if n > 1 else 0) for k in ks]
         v = lambda fr, d: np.full_like(d, dmg, dtype=float)
+        # Every stringer fans its arrows sideways on the ground; only a jump shot tilts the bow to fan them vertically.
         def fn(a):
-            if vertical:
-                return [P(sim(mp, spd, a + o, h=SHOT_HEIGHT + x), rb, v) for x, o in arrows]
             return [P(sim(mp, spd, a), rb, v, ha=o, hx=x) for x, o in arrows]
         return fn
-    note = f'{n} arrows fan out {"vertically" if vertical else "horizontally"}; damage counts arrows still overlapping the target. Delayed arrow explosions are not counted.'
+    note = f'{n} arrows fan out horizontally; damage counts arrows still overlapping the target. Delayed arrow explosions are not counted.'
     full = make_mode('full', 'Full charge', shot(fc), fc, fc + post, dict(kind='stringer', arrows=n, note=note))
     part = make_mode('partial', 'Partial charge', shot(md), md, md + post, dict(kind='stringer', arrows=n, note=note))
     # The partial mode is the best charge short of full at each distance: the one that splats soonest, counting
