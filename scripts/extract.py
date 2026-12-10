@@ -356,15 +356,6 @@ def charger(name, p):
     pencil = name == 'WeaponChargerPencil'
     levels = [('full', 'Full charge', mv['DistanceFullCharge'], dp['ValueFullCharge'], mv.get('SpawnSpeedFullCharge', 4.8), full),
               ('tap', 'Tap shot', mv['DistanceMinCharge'], dp['ValueMinCharge'], mv.get('SpawnSpeedMinCharge', 2.4), mn)]
-    # a partial charge scales damage, distance and speed linearly from the tap shot to just before full charge
-    # (Goo Tuber: 40 -> 130, so 100 at 50 frames, its first ring). Where a partial charge can reach 100,
-    # add the shortest charge that does.
-    vmin, vmax = dp['ValueMinCharge'], dp.get('ValueMaxCharge', dp['ValueMinCharge'])
-    if vmax >= 1000 > vmin:
-        c = mn + math.ceil((1000 - vmin) / (vmax - vmin) * (full - mn) - 1e-9)
-        lerp = lambda a, b: a + (b - a) * (c - mn) / (full - mn)
-        levels.insert(1, ('ring', 'First ring (100 damage)', lerp(mv['DistanceMinCharge'], mv.get('DistanceMaxCharge', mv['DistanceFullCharge'])),
-                          max(1000, round(lerp(vmin, vmax))), lerp(mv.get('SpawnSpeedMinCharge', 2.4), mv.get('SpawnSpeedMaxCharge', 4.8)), c))
     modes = []
     for key, label, dist, dmg, spd, ch in levels:
         reach = dist + muzzle + rb

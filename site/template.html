@@ -473,7 +473,7 @@ function icon(w) {
   return `<span class="ico" style="background:${c}"><span>${CLASS_ABBR[w.cls]}</span></span>`;
 }
 const SHORT = {std: '', flick: '', tap: 'Tap', hold: 'Hold', turret: 'Turret', charged: 'Charged', full: 'Full', partial: 'Partial',
-  vertical: 'Vert.', horizontal: 'Horiz.', ground: 'Ground', jump: 'Jump', long: 'Long', short: 'Short', enough: 'Enough', ring: 'Ring'};
+  vertical: 'Vert.', horizontal: 'Horiz.', ground: 'Ground', jump: 'Jump', long: 'Long', short: 'Short'};
 const W = DATA.weapons.slice().sort((a, b) => CLASS_ORDER.indexOf(a.cls) - CLASS_ORDER.indexOf(b.cls) || a.id - b.id);
 const byId = Object.fromEntries(W.map(w => [w.id, w]));
 const SCALE_MAX = Math.ceil(Math.max(...W.flatMap(w => w.modes.map(m => m.reach))) / 5) * 5;
