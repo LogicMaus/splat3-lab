@@ -233,47 +233,58 @@ def dualies(name, p):
     return modes
 
 
+SPLAT_NOTE = 'Let go as soon as enough bullets are loaded to splat at each distance. Bullets stray and some fall short, so more are fired than land.'
+BALLPOINT_SHORT_BULLETS = 10   # Inkipedia: after firing 10 bullets the Ballpoint switches to long range
+
+
 def splatling(name, p):
     w = p['WeaponParam']; mp = p['MoveParam']; dp = dict(p['DamageParam'])
     rb = col_r(p.get('CollisionParam'))
     rep = w.get('RepeatFrame', 4)
-    if 'VariableMoveParam' in p:   # Ballpoint
-        vmp = p['VariableMoveParam']; vdp = p.get('VariableDamageParam', dp)
-        vrep = p.get('VariableShotParam', {}).get('RepeatFrame', rep)
-        sw = p.get('VariableShotParam', {}).get('VariableInterpolatedFrame', 10)
-        # long-range shots only come after a charge and the short-range opening (a quarter of the firing time)
-        lr_first = round(w.get('ChargeFrame_Second', 100) / 4 + w.get('MaxShootingFrame_Second', 200) / 4)
-        return [shooter_mode('long', 'Long range (keep firing)', vmp, vdp, rb, lr_first, vrep,
-                             speed=vmp.get('SpawnSpeedFirstLastAndSecond', vmp.get('SpawnSpeed')),
-                             extra=dict(windup=lr_first)),
-                shooter_mode('short', 'Short range (opening shots)', mp, dp, rb, 1, rep,
-                             speed=mp.get('SpawnSpeedFirstLastAndSecond', mp.get('SpawnSpeed')))]
     dpf = dict(dp)
     if dp.get('ValueFullChargeMax'): dpf['ValueMax'] = dp['ValueFullChargeMax']
     f1 = w.get('ChargeFrame_First', 1); f2 = w.get('ChargeFrame_Second', f1)   # full charge = end of the second ring
     d1 = w.get('MaxShootingFrame_First', 40); d2 = w.get('MaxShootingFrame_Second', d1)
     ss = mp.get('SpawnSpeed', 1); fls = mp.get('SpawnSpeedFirstLastAndSecond', ss)
-    shots = max(1, round(d2 / rep))
-    full = shooter_mode('charged', 'Fully charged', mp, dpf, rb, f2, rep, speed=fls, extra=dict(windup=f2, magazine=shots))
-    return [splatling_enough(w, mp, dp, dpf, rb, rep, f1, f2, d1, d2, ss, fls, full)]
-
-
-def splatling_enough(w, mp, dp, dpf, rb, rep, f1, f2, d1, d2, ss, fls, full):
-    """A splatling can be let go at any point of its charge, and the player lets go as soon as enough bullets are
-    loaded to splat. Shot speed (so range) grows from SpawnSpeed to SpawnSpeedFirstLastAndSecond over the first
-    ring (Inkipedia: Hydra 1.05 -> 2.4), firing time grows to MaxShootingFrame_First at the first ring and
-    MaxShootingFrame_Second at full charge, and only a full charge gets ValueFullChargeMax.
-    Not every bullet lands: each one strays sideways by up to Stand_DegSwerve and up or down by up to
-    PitchDegSwerve, and its speed varies by up to SpawnSpeedRandomRate, so some fall short. Each is taken as evenly
-    spread over its whole range (the cautious reading: the game sends most shots to a tighter inner reticle).
-    The share of bullets that land sets how many must be fired, on average, for the hits a splat needs.
-    For every distance this picks the charge and aim that splat soonest.
-    Rows: [distance, damage per hit, frames, angle, charge, magazine, bullets fired to splat]."""
-    sw = w.get('Stand_DegSwerve', 0); pitch = w.get('PitchDegSwerve', 0); rr = mp.get('SpawnSpeedRandomRate', 0)
-    U = (-1, -0.5, 0, 0.5, 1)
-    speed = lambda c: ss + (fls - ss) * min(c / f1, 1.0)
+    # firing time grows to MaxShootingFrame_First at the first ring and MaxShootingFrame_Second at full charge
     dur = lambda c: d1 * c / f1 if c <= f1 else d1 + (d2 - d1) * (c - f1) / max(1, f2 - f1)
-    mag = lambda c: max(1, round(dur(c) / rep))
+    spread = lambda wp, m: (wp.get('Stand_DegSwerve', 0), wp.get('PitchDegSwerve', 0), m.get('SpawnSpeedRandomRate', 0))
+    if 'VariableMoveParam' in p:   # Ballpoint: 10 short-range bullets, a switch, then long range until the charge runs out
+        vmp = p['VariableMoveParam']; vdp = p.get('VariableDamageParam', dp); vsp = p.get('VariableShotParam', {})
+        vrep = vsp.get('RepeatFrame', rep); switch = vsp.get('VariableInterpolatedFrame', 10)
+        nshort = BALLPOINT_SHORT_BULLETS
+        lr_off = nshort * rep + switch            # first long-range bullet leaves this long after firing starts
+        sspd = mp.get('SpawnSpeedFirstLastAndSecond', ss); lspd = vmp.get('SpawnSpeedFirstLastAndSecond', vmp.get('SpawnSpeed'))
+        lshape = shooter_mode('long', 'Long range (keep firing)', vmp, vdp, rb, lr_off, vrep, speed=lspd)
+        sshape = shooter_mode('short', 'Short range (opening shots)', mp, dp, rb, 1, rep, speed=sspd)
+        long_ = charge_mode(lshape, mp=vmp, dp=vdp, dpf=vdp, rb=rb, rep=vrep, f2=f2, speed=lambda c: lspd,
+                            loaded=lambda c: int(max(0, math.floor((dur(c) - lr_off) / vrep) + 1)) if dur(c) > lr_off else 0,
+                            spread=spread({**vsp, 'Stand_DegSwerve': vsp.get('Stand_DegSwerve', w.get('Stand_DegSwerve', 0))}, vmp),
+                            offset=lr_off, refire=True,
+                            note=f'Charged long enough to switch to long range after its {nshort} short-range bullets, then let go as soon as enough long-range bullets are loaded to splat. Bullets stray and some fall short, so more are fired than land.')
+        short = charge_mode(sshape, mp=mp, dp=dp, dpf=dp, rb=rb, rep=rep, f2=f2, speed=lambda c: sspd,
+                            loaded=lambda c: min(nshort, max(1, round(dur(c) / rep))),
+                            spread=spread(w, mp), offset=0, refire=False,
+                            note=f'Let go as soon as enough of its {nshort} short-range bullets are loaded to splat. Bullets stray and some fall short, so more are fired than land.')
+        return [long_, short]
+    full = shooter_mode('charged', 'Charged', mp, dpf, rb, f2, rep, speed=fls)
+    # shot speed (so range) grows from SpawnSpeed to SpawnSpeedFirstLastAndSecond over the first ring
+    # (Inkipedia: Hydra 1.05 -> 2.4); only a full charge gets ValueFullChargeMax
+    return [charge_mode(full, mp=mp, dp=dp, dpf=dpf, rb=rb, rep=rep, f2=f2, speed=lambda c: ss + (fls - ss) * min(c / f1, 1.0),
+                        loaded=lambda c: max(1, round(dur(c) / rep)), spread=spread(w, mp), offset=0, refire=True, note=SPLAT_NOTE)]
+
+
+def charge_mode(shape, mp, dp, dpf, rb, rep, f2, speed, loaded, spread, offset, refire, note):
+    """A splatling can be let go at any point of its charge, and the player lets go as soon as enough bullets are
+    loaded to splat. Not every bullet lands: each one strays sideways by up to Stand_DegSwerve and up or down by up
+    to PitchDegSwerve, and its speed varies by up to SpawnSpeedRandomRate, so some fall short. Each is taken as evenly
+    spread over its whole range (the outer reticle). The share of bullets that land sets how many must be fired, on
+    average, for the hits a splat needs. For every distance this picks the charge and aim that splat soonest.
+    offset: frames from the start of firing to this mode's first bullet. refire: a full charge may take more than
+    one burst. Rows: [distance, damage per hit, frames, angle, wind-up (charge + offset), bullets loaded,
+    bullets fired to splat]."""
+    sw, pitch, rr = spread
+    U = (-1, -0.5, 0, 0.5, 1)
     dz = np.maximum(GRID - rb, 0)
     # sideways: share of a +-sw fan that still crosses a target TARGET_RADIUS wide
     ph = np.ones_like(GRID) if sw <= 0 else np.minimum(1.0, np.degrees(np.arctan((TARGET_RADIUS + rb) / np.maximum(dz, 1e-6))) / sw)
@@ -302,14 +313,16 @@ def splatling_enough(w, mp, dp, dpf, rb, rep, f1, f2, d1, d2, ss, fls, full):
         bt = np.full_like(GRID, np.inf); bc = np.zeros_like(GRID); bv = np.zeros_like(GRID)
         bfr = np.zeros_like(GRID); ba = np.zeros_like(GRID); bk = np.zeros_like(GRID)
         for c in range(1, f2 + 1):
+            nl = loaded(c)
+            if nl <= 0: continue
             for a in (ANGLES if aimed else [0]):
                 p, dmg, fr = curve_for(c, a)
                 v = np.round(dmg, 1)
                 live = (p > 1e-6) & (v > 0)
                 n = np.where(v >= 1000, 1, np.ceil(1000 / np.where(live, v, 1) - 1e-9))
                 k = np.ceil(n / np.where(live, p, 1) - 1e-9)
-                live &= (k <= mag(c)) | (c == f2)   # not enough loaded yet; a full charge refires if it must
-                t = np.where(live, c + (k - 1) * rep + np.nan_to_num(fr), np.inf)
+                live &= (k <= nl) | (refire and c == f2)   # not enough loaded yet; a full charge refires if it must
+                t = np.where(live, c + offset + (k - 1) * rep + np.nan_to_num(fr), np.inf)
                 better = t < bt - 1e-9
                 bt = np.where(better, t, bt); bc = np.where(better, c, bc); bv = np.where(better, v, bv)
                 bfr = np.where(better, fr, bfr); ba = np.where(better, a, ba); bk = np.where(better, k, bk)
@@ -317,13 +330,13 @@ def splatling_enough(w, mp, dp, dpf, rb, rep, f1, f2, d1, d2, ss, fls, full):
         for i, g in enumerate(GRID):
             if not np.isfinite(bt[i]): break
             c = int(bc[i])
-            rows.append([float(g), float(bv[i]), round(float(bfr[i]), 1), int(ba[i]) if aimed else None, c, mag(c), int(bk[i])])
+            rows.append([float(g), float(bv[i]), round(float(bfr[i]), 1), int(ba[i]) if aimed else None, c + offset, loaded(c), int(bk[i])])
         out[aimed] = rows
-    m = dict(full, key='enough', label='Charge just enough', dmg=out[True], dmgFlat=out[False],
+    m = dict(shape, dmg=out[True], dmgFlat=out[False],
              reach=out[True][-1][0] if out[True] else 0, flatReach=out[False][-1][0] if out[False] else 0)
     ws = [r[4] for r in out[True]]
-    m.update(windup=f2, magazine=mag(f2), windupRange=[min(ws), max(ws)],
-             note='Let go as soon as enough bullets are loaded to splat at each distance. Bullets stray and some fall short, so more are fired than land.')
+    m.update(windup=f2 + offset, magazine=loaded(f2), note=note)
+    if ws: m['windupRange'] = [min(ws), max(ws)]
     return m
 
 
