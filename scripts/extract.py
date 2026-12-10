@@ -579,7 +579,12 @@ def stringer(name, p):
                 flatReach=out[False][-1][0] if out[False] else 0, post=post)
     ws = [r[4] for r in out[True]]
     if ws: part['windupRange'] = [min(ws), max(ws)]
-    return [full, part]
+    # Like the Goo Tuber among chargers, only a stringer that can splat with a partial charge gets this mode: its
+    # arrows converge at the first ring (ArrowAngleMid < 0) and together deal 100 there (the Wellstring). The
+    # Tri-Stringer and REEF-LUX only splat in one shot at full charge.
+    if sh.get('ArrowAngleMid', sh.get('ArrowAngleMax', 8)) < 0 and n * dp.get('DirectHitDamageMid', 0) >= 1000:
+        return [full, part]
+    return [full]
 
 
 def splatana(name, p):
