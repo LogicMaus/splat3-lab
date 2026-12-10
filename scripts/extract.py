@@ -247,7 +247,6 @@ def splatling(name, p):
     ss = mp.get('SpawnSpeed', 1); fls = mp.get('SpawnSpeedFirstLastAndSecond', ss)
     # firing time grows to MaxShootingFrame_First at the first ring and MaxShootingFrame_Second at full charge
     dur = lambda c: d1 * c / f1 if c <= f1 else d1 + (d2 - d1) * (c - f1) / max(1, f2 - f1)
-    spread = lambda wp, m: (wp.get('Stand_DegSwerve', 0), wp.get('PitchDegSwerve', 0), m.get('SpawnSpeedRandomRate', 0))
     if 'VariableMoveParam' in p:   # Ballpoint: 10 short-range bullets, a switch, then long range until the charge runs out
         vmp = p['VariableMoveParam']; vdp = p.get('VariableDamageParam', dp); vsp = p.get('VariableShotParam', {})
         vrep = vsp.get('RepeatFrame', rep); switch = vsp.get('VariableInterpolatedFrame', 10)
@@ -258,52 +257,35 @@ def splatling(name, p):
         sshape = shooter_mode('short', 'Short range (opening shots)', mp, dp, rb, 1, rep, speed=sspd)
         long_ = charge_mode(lshape, mp=vmp, dp=vdp, dpf=vdp, rb=rb, rep=vrep, f2=f2, speed=lambda c: lspd,
                             loaded=lambda c: int(max(0, math.floor((dur(c) - lr_off) / vrep) + 1)) if dur(c) > lr_off else 0,
-                            spread=spread({**vsp, 'Stand_DegSwerve': vsp.get('Stand_DegSwerve', w.get('Stand_DegSwerve', 0))}, vmp),
                             offset=lr_off, refire=True)
         short = charge_mode(sshape, mp=mp, dp=dp, dpf=dp, rb=rb, rep=rep, f2=f2, speed=lambda c: sspd,
                             loaded=lambda c: min(nshort, max(1, round(dur(c) / rep))),
-                            spread=spread(w, mp), offset=0, refire=False)
+                            offset=0, refire=False)
         return [long_, short]
     full = shooter_mode('charged', 'Charged', mp, dpf, rb, f2, rep, speed=fls)
     # shot speed (so range) grows from SpawnSpeed to SpawnSpeedFirstLastAndSecond over the first ring
     # (Inkipedia: Hydra 1.05 -> 2.4); only a full charge gets ValueFullChargeMax
     return [charge_mode(full, mp=mp, dp=dp, dpf=dpf, rb=rb, rep=rep, f2=f2, speed=lambda c: ss + (fls - ss) * min(c / f1, 1.0),
-                        loaded=lambda c: max(1, round(dur(c) / rep)), spread=spread(w, mp), offset=0, refire=True)]
+                        loaded=lambda c: max(1, round(dur(c) / rep)), offset=0, refire=True)]
 
 
-def charge_mode(shape, mp, dp, dpf, rb, rep, f2, speed, loaded, spread, offset, refire):
-    """A splatling can be let go at any point of its charge, and the player lets go as soon as enough bullets are
-    loaded to splat. Not every bullet lands: each one strays sideways by up to Stand_DegSwerve and up or down by up
-    to PitchDegSwerve, and its speed varies by up to SpawnSpeedRandomRate, so some fall short. Each is taken as evenly
-    spread over its whole range (the outer reticle). The share of bullets that land sets how many must be fired, on
-    average, for the hits a splat needs. For every distance this picks the charge and aim that splat soonest.
+def charge_mode(shape, mp, dp, dpf, rb, rep, f2, speed, loaded, offset, refire):
+    """A splatling starts uncharged and can be let go at any point of its charge; the player lets go as soon as
+    enough bullets are loaded to splat at that distance. Perfect play, as for every weapon: every bullet hits, with
+    no spread. For every distance this picks the charge and aim that splat soonest.
     offset: frames from the start of firing to this mode's first bullet. refire: a full charge may take more than
     one burst. Rows: [distance, damage per hit, frames, angle, wind-up (charge + offset), bullets loaded,
     bullets fired to splat]."""
-    sw, pitch, rr = spread
-    U = (-1, -0.5, 0, 0.5, 1)
     dz = np.maximum(GRID - rb, 0)
-    # sideways: share of a +-sw fan that still crosses a target TARGET_RADIUS wide
-    ph = np.ones_like(GRID) if sw <= 0 else np.minimum(1.0, np.degrees(np.arctan((TARGET_RADIUS + rb) / np.maximum(dz, 1e-6))) / sw)
-    hits = {}
-    def hit(s, a):
-        key = (round(s, 3), round(a, 3))
-        if key not in hits:
-            fr, y = along(sim(mp, s, a), dz)
-            ok = ~np.isnan(fr) & (y >= -rb - 1e-9) & (y <= TARGET_HEIGHT + rb)
-            hits[key] = (ok, np.nan_to_num(fr))
-        return hits[key]
     curves = {}
     def curve_for(c, a):
         key = (round(speed(c), 2), c == f2, a)
         if key not in curves:
-            sp = round(speed(c), 2); dd = dpf if c == f2 else dp
-            oks, frs = zip(*[hit(sp * (1 + rr * u), a + pitch * q) for u in U for q in U])
-            oks = np.array(oks, dtype=float); frs = np.array(frs)
-            pv = oks.mean(axis=0)
-            fr = np.where(pv > 0, (frs * oks).sum(axis=0) / np.maximum(oks.sum(axis=0), 1), np.nan)
-            dmg = np.where(pv > 0, falloff(dd, np.nan_to_num(fr)), 0.0)
-            curves[key] = (pv * ph, dmg, fr)
+            fr, y = along(sim(mp, round(speed(c), 2), a), dz)
+            ok = ~np.isnan(fr) & (y >= -rb - 1e-9) & (y <= TARGET_HEIGHT + rb)
+            fr = np.where(ok, fr, np.nan)
+            dmg = np.where(ok, falloff(dpf if c == f2 else dp, np.nan_to_num(fr)), 0.0)
+            curves[key] = (dmg, fr)
         return curves[key]
     out = {}
     for aimed in (True, False):
@@ -313,11 +295,10 @@ def charge_mode(shape, mp, dp, dpf, rb, rep, f2, speed, loaded, spread, offset, 
             nl = loaded(c)
             if nl <= 0: continue
             for a in (ANGLES if aimed else [0]):
-                p, dmg, fr = curve_for(c, a)
+                dmg, fr = curve_for(c, a)
                 v = np.round(dmg, 1)
-                live = (p > 1e-6) & (v > 0)
-                n = np.where(v >= 1000, 1, np.ceil(1000 / np.where(live, v, 1) - 1e-9))
-                k = np.ceil(n / np.where(live, p, 1) - 1e-9)
+                live = v > 0
+                k = np.where(v >= 1000, 1, np.ceil(1000 / np.where(live, v, 1) - 1e-9))
                 live &= (k <= nl) | (refire and c == f2)   # not enough loaded yet; a full charge refires if it must
                 t = np.where(live, c + offset + (k - 1) * rep + np.nan_to_num(fr), np.inf)
                 better = t < bt - 1e-9
@@ -381,7 +362,36 @@ def charger(name, p):
             m['magazine'] = 5
             m['note'] = 'Fires up to 5 shots per charge.'
         modes.append(m)
+    if dp.get('ValueMaxCharge', 0) >= 1000 and not pencil:
+        modes.insert(1, charger_partial(w, mv, dp, mn, full, post, muzzle, rb))
     return modes
+
+
+def charger_partial(w, mv, dp, mn, full, post, muzzle, rb):
+    """Only a charger whose partial charge can splat in one shot (the Goo Tuber) gets this mode. Damage, range and
+    shot speed rise linearly from the tap shot (ChargeFrameMinCharge) to just before full charge (Max values). For
+    every distance this picks the charge that splats soonest, counting a fresh charge plus recovery per extra shot.
+    Rows: [distance, damage, frames, angle, charge]."""
+    lerp = lambda lo, hi, c: lo + (hi - lo) * (c - mn) / max(1, full - 1 - mn)
+    rows = []
+    for i in range(len(GRID)):
+        g = round(i * STEP, 2); best = None
+        for c in range(mn, full):
+            if lerp(mv['DistanceMinCharge'], mv['DistanceMaxCharge'], c) + muzzle + rb < g - 1e-9: continue
+            v = round(lerp(dp['ValueMinCharge'], dp['ValueMaxCharge'], c), 1)
+            fr = round(max(0, g - muzzle) / lerp(mv.get('SpawnSpeedMinCharge', 2.4), mv.get('SpawnSpeedMaxCharge', 4.8), c), 1)
+            n = 1 if v >= 1000 else math.ceil(1000 / v - 1e-9)
+            t = c + (n - 1) * (c + post) + fr
+            if best is None or t < best[0] - 1e-9: best = (t, [g, v, fr, 0, c])
+        if best is None: break
+        rows.append(best[1])
+    dist = mv['DistanceMaxCharge']; spd = mv.get('SpawnSpeedMaxCharge', 4.8)
+    tr = [[0, 0, SHOT_HEIGHT], [round(dist / spd, 1), round(dist + muzzle, 2), SHOT_HEIGHT]]
+    reach = rows[-1][0] if rows else 0
+    ws = [r[4] for r in rows]
+    return dict(key='partial', label='Partial charge', reach=reach, flatReach=reach, land=round(dist + muzzle, 2),
+                dmg=rows, dmgFlat=rows, first=min(ws), interval=min(ws) + post, post=post, windup=full - 1,
+                windupRange=[min(ws), max(ws)], traj=tr, trajBest=tr, bestAngle=0, kind='charger', hitscan=True)
 
 
 def dist_curve(inside):
