@@ -474,7 +474,7 @@ function icon(w) {
   if (ICONS[w.row]) return `<span class="ico" style="background:${c}22"><img alt="" src="${ICONS[w.row]}"></span>`;
   return `<span class="ico" style="background:${c}"><span>${CLASS_ABBR[w.cls]}</span></span>`;
 }
-const SHORT = {std: 'Std.', flick: '', tap: 'Tap', hold: 'Hold', turret: 'Turret', charged: 'Charged', full: 'Full', partial: 'Partial',
+const SHORT = {std: 'Std.', flick: '', tap: 'Tap', charge: 'Charge', hold: 'Hold', turret: 'Turret', charged: 'Charged', full: 'Full', partial: 'Partial',
   vertical: 'Vert.', horizontal: 'Horiz.', ground: 'Ground', jump: 'Jump', long: 'Long', short: 'Short'};
 const W = DATA.weapons.slice().sort((a, b) => CLASS_ORDER.indexOf(a.cls) - CLASS_ORDER.indexOf(b.cls) || a.id - b.id);
 const byId = Object.fromEntries(W.map(w => [w.id, w]));

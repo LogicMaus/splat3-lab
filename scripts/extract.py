@@ -345,8 +345,7 @@ def charger(name, p):
     muzzle = p.get('WeaponKeepChargeParam', {}).get('MuzzleLocalPos', {}).get('Z', 2.0)
     rb = col_r(p.get('CollisionParam'), 0.125)
     pencil = name == 'WeaponChargerPencil'
-    levels = [('full', 'Full charge', mv['DistanceFullCharge'], dp['ValueFullCharge'], mv.get('SpawnSpeedFullCharge', 4.8), full),
-              ('tap', 'Tap shot', mv['DistanceMinCharge'], dp['ValueMinCharge'], mv.get('SpawnSpeedMinCharge', 2.4), mn)]
+    levels = [('full', 'Full charge', mv['DistanceFullCharge'], dp['ValueFullCharge'], mv.get('SpawnSpeedFullCharge', 4.8), full)]
     modes = []
     for key, label, dist, dmg, spd, ch in levels:
         reach = dist + muzzle + rb
@@ -364,7 +363,32 @@ def charger(name, p):
         modes.append(m)
     if dp.get('ValueMaxCharge', 0) >= 1000 and not pencil:
         modes.insert(1, charger_partial(w, mv, dp, mn, full, post, muzzle, rb))
+    modes.append(charger_charge(mv, dp, mn, full, post, muzzle, rb))
     return modes
+
+
+def charger_charge(mv, dp, mn, full, post, muzzle, rb):
+    """The Charge mode: at every distance, the least charge whose shot reaches it. Damage, range and shot speed rise
+    linearly from the tap shot (ChargeFrameMinCharge) to just before full charge (Max values); past that range only a
+    full charge reaches. Follow-up shots repeat the same charge plus recovery. Rows: [distance, damage, frames, angle, charge]."""
+    lerp = lambda lo, hi, c: lo + (hi - lo) * (c - mn) / max(1, full - 1 - mn)
+    levels = [(c, lerp(mv['DistanceMinCharge'], mv['DistanceMaxCharge'], c), lerp(dp['ValueMinCharge'], dp['ValueMaxCharge'], c),
+               lerp(mv.get('SpawnSpeedMinCharge', 2.4), mv.get('SpawnSpeedMaxCharge', 4.8), c)) for c in range(mn, full)]
+    levels.append((full, mv['DistanceFullCharge'], dp['ValueFullCharge'], mv.get('SpawnSpeedFullCharge', 4.8)))
+    rows = []
+    for i in range(len(GRID)):
+        g = round(i * STEP, 2)
+        hit = next((lv for lv in levels if lv[1] + muzzle + rb >= g - 1e-9), None)
+        if hit is None: break
+        c, _, v, spd = hit
+        rows.append([g, round(v, 1), round(max(0, g - muzzle) / spd, 1), 0, c])
+    dist = mv['DistanceFullCharge']; spd = mv.get('SpawnSpeedFullCharge', 4.8)
+    tr = [[0, 0, SHOT_HEIGHT], [round(dist / spd, 1), round(dist + muzzle, 2), SHOT_HEIGHT]]
+    reach = rows[-1][0] if rows else 0
+    ws = [r[4] for r in rows]
+    return dict(key='charge', label='Charge', reach=reach, flatReach=reach, land=round(dist + muzzle, 2),
+                dmg=rows, dmgFlat=rows, first=min(ws), interval=min(ws) + post, post=post, windup=min(ws),
+                windupRange=[min(ws), max(ws)], traj=tr, trajBest=tr, bestAngle=0, kind='charger', hitscan=True)
 
 
 def charger_partial(w, mv, dp, mn, full, post, muzzle, rb):
@@ -559,13 +583,14 @@ def stringer(name, p):
     # The partial mode is the best charge short of full at each distance: the one that splats soonest, counting
     # follow-up shots (each a fresh charge plus PostDelayFrame) when one shot is not enough.
     stk = lambda v: 1 if v >= 1000 else math.ceil(1000 / v - 1e-9)
-    curves = {c: (evaluate(shot(c), ANGLES)[:3], evaluate(shot(c), [0])[:3]) for c in range(mn, fc)}
+    curves = {c: (evaluate(shot(c), ANGLES)[:3], evaluate(shot(c), [0])[:3]) for c in range(mn, fc + 1)}
     out = {}
     for aimed in (True, False):
         rows = []
         for i, g in enumerate(GRID):
             best = None
             for c, cv in curves.items():
+                if c >= fc: continue
                 bd, bf, ba = cv[0 if aimed else 1]
                 v = round(float(bd[i]), 1)
                 if v <= 0: continue
@@ -579,12 +604,31 @@ def stringer(name, p):
                 flatReach=out[False][-1][0] if out[False] else 0, post=post)
     ws = [r[4] for r in out[True]]
     if ws: part['windupRange'] = [min(ws), max(ws)]
+    # The Charge mode: at every distance, the least charge whose arrows reach it (any arrow landing counts), with
+    # follow-up shots at that same charge.
+    crow = {}
+    for aimed in (True, False):
+        rows = []
+        for i, g in enumerate(GRID):
+            hit = None
+            for c, cv in curves.items():
+                bd, bf, ba = cv[0 if aimed else 1]
+                if bd[i] > 0: hit = (c, round(float(bd[i]), 1), float(bf[i]), ba[i]); break
+            if hit is None: break
+            c, v, fr, a = hit
+            rows.append([float(g), v, round(fr, 1), (None if np.isnan(a) else int(a)) if aimed else None, c])
+        crow[aimed] = rows
+    charge = make_mode('charge', 'Charge', shot(fc), mn, mn + post, dict(kind='stringer', arrows=n, note=note))
+    charge.update(dmg=crow[True], dmgFlat=crow[False], reach=crow[True][-1][0] if crow[True] else 0,
+                  flatReach=crow[False][-1][0] if crow[False] else 0, post=post)
+    ws = [r[4] for r in crow[True]]
+    if ws: charge['windupRange'] = [min(ws), max(ws)]
     # Like the Goo Tuber among chargers, only a stringer that can splat with a partial charge gets this mode: its
     # arrows converge at the first ring (ArrowAngleMid < 0) and together deal 100 there (the Wellstring). The
     # Tri-Stringer and REEF-LUX only splat in one shot at full charge.
     if sh.get('ArrowAngleMid', sh.get('ArrowAngleMax', 8)) < 0 and n * dp.get('DirectHitDamageMid', 0) >= 1000:
-        return [full, part]
-    return [full]
+        return [full, part, charge]
+    return [full, charge]
 
 
 def splatana(name, p):
