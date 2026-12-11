@@ -363,7 +363,6 @@ button:focus-visible,select:focus-visible,input:focus-visible,summary:focus-visi
     <li><b>Time to splat:</b> wind-up + shots needed &times; fire rate + flight time.</li>
     <li><b>Chargers:</b> range includes a ~2 u muzzle offset past the listed full-charge distance.</li>
     <li><b>Splatlings:</b> start uncharged and let go as soon as enough bullets are loaded to splat at that distance.</li>
-    <li><b>Partial charges:</b> the Goo Tuber and Wellstring use the charge that splats soonest at each distance.</li>
     <li><b>Blasters:</b> range = where the shell explodes + blast radius. Past the explosion, damage falls off with distance from the blast.</li>
     <li><b>Rollers &amp; brushes:</b> damage uses the head-on values by distance from the swinger, reduced if globs hang in the air too long.</li>
     <li><b>Sloshers:</b> only the strongest hit per damage group counts.</li>
@@ -474,7 +473,7 @@ function icon(w) {
   if (ICONS[w.row]) return `<span class="ico" style="background:${c}22"><img alt="" src="${ICONS[w.row]}"></span>`;
   return `<span class="ico" style="background:${c}"><span>${CLASS_ABBR[w.cls]}</span></span>`;
 }
-const SHORT = {std: 'Std.', flick: '', tap: 'Tap', charge: 'Charge', hold: 'Hold', turret: 'Turret', charged: 'Charged', full: 'Full', partial: 'Partial',
+const SHORT = {std: 'Std.', flick: '', tap: 'Tap', hold: 'Hold', turret: 'Turret', charged: 'Charged', full: 'Full', partial: 'Partial',
   vertical: 'Vert.', horizontal: 'Horiz.', ground: 'Ground', jump: 'Jump', long: 'Long', short: 'Short'};
 const W = DATA.weapons.slice().sort((a, b) => CLASS_ORDER.indexOf(a.cls) - CLASS_ORDER.indexOf(b.cls) || a.id - b.id);
 const byId = Object.fromEntries(W.map(w => [w.id, w]));
