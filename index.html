@@ -433,8 +433,8 @@ function sample(m, d, aimed) {
   if (!r || r[1] <= 0) return null;
   return {dmg: r[1], frames: r[2] ?? 0, angle: r[3], windup: r[4], mag: r[5], need: r[6]};
 }
-/* rows of a splatling's or stringer's best-charge mode carry their own charge (and magazine); a stringer's
-   follow-up shot is a fresh charge plus its recovery. need = bullets fired to splat when not all of them land */
+/* rows of a splatling's mode and of a charger's or stringer's Partial charge mode carry their own charge (and magazine);
+   a charger's or stringer's follow-up shot is a fresh charge plus its recovery. need = bullets fired to splat when not all of them land */
 const atRow = (m, s) => s && s.windup != null ? {...m, first: s.windup, magazine: s.mag, ...(m.post != null ? {interval: s.windup + m.post} : {})} : m;
 const hitsOf = s => s.need ?? stk(s.dmg);
 function bands(m, aimed, mode = st.color) {
