@@ -637,12 +637,16 @@ function openDetail(id, mi) {
     const aimed = st.aim === 'aimed';
     const bs = bands(m, aimed);
     const fr = m.interval ? (60 / m.interval) : 0;
+    const rate = f => { const r = 60 / f; return r.toFixed(r < 10 ? 1 : 0); };
+    const span = (a, b) => a === b ? `${a}` : `${a}–${b}`;
     const stats = [
       ['Reach (straight)', fmtD(m.flatReach)],
       ['Reach (best aim)', fmtD(m.reach) + (m.bestAngle ? ` · ${m.bestAngle > 0 ? '+' : ''}${m.bestAngle}°` : '')],
       ['Max damage', hp(Math.max(...rowsOf(m, aimed).map(r => r[1]))) + ' HP'],
-      [m.windup ? 'Charge / wind-up' : 'First hit leaves after', m.windupRange ? `${m.windupRange[0]}–${m.windupRange[1]} f` : `${m.first} f (${sec(m.first)})`],
-      ['Time between ' + (m.kind === 'swing' ? 'swings' : 'shots'), `${m.interval} f` + (fr ? ` · ${fr.toFixed(fr < 10 ? 1 : 0)}/s` : '')],
+      [m.windup ? 'Charge / wind-up' : 'First hit leaves after', m.windupRange ? span(...m.windupRange) + ' f' : `${m.first} f (${sec(m.first)})`],
+      ['Time between ' + (m.kind === 'swing' ? 'swings' : 'shots'), m.windupRange && m.post != null
+        ? `${span(m.windupRange[0] + m.post, m.windupRange[1] + m.post)} f · ${span(rate(m.windupRange[1] + m.post), rate(m.windupRange[0] + m.post))}/s`
+        : `${m.interval} f` + (fr ? ` · ${rate(m.interval)}/s` : '')],
     ];
     if (m.kind === 'blaster') stats.push(['Explodes at', fmtD(m.burstDist)], ['Blast radius', fmtD(m.blastRadius) + ` · ${hp(m.blast[0][1])}→${hp(m.blast[m.blast.length - 1][1])}`], ['Direct hit', hp(m.direct) + ' HP']);
     if (m.kind === 'brella') stats.push(['Pellets', m.pellets], ['Damage cap', hp(m.cap) + ' HP']);

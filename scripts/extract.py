@@ -549,7 +549,7 @@ def stringer(name, p):
             return [P(sim(mp, spd, a), rb, v, ha=o, hx=x) for x, o in arrows]
         return fn
     note = f'{n} arrows fan out horizontally; damage counts arrows still overlapping the target. Delayed arrow explosions are not counted.'
-    full = make_mode('full', 'Full charge', shot(fc), fc, fc + post, dict(kind='stringer', arrows=n, note=note))
+    full = make_mode('full', 'Full charge', shot(fc), fc, fc + post, dict(kind='stringer', arrows=n, note=note, windup=fc))
     curves = {c: (evaluate(shot(c), ANGLES)[:3], evaluate(shot(c), [0])[:3]) for c in range(mn, fc + 1)}
     # The Partial charge mode: at every distance, the least charge whose arrows reach it (any arrow landing counts), with
     # follow-up shots at that same charge.
@@ -565,7 +565,7 @@ def stringer(name, p):
             c, v, fr, a = hit
             rows.append([float(g), v, round(fr, 1), (None if np.isnan(a) else int(a)) if aimed else None, c])
         crow[aimed] = rows
-    charge = make_mode('partial', 'Partial charge', shot(fc), mn, mn + post, dict(kind='stringer', arrows=n, note=note))
+    charge = make_mode('partial', 'Partial charge', shot(fc), mn, mn + post, dict(kind='stringer', arrows=n, note=note, windup=mn))
     charge.update(dmg=crow[True], dmgFlat=crow[False], reach=crow[True][-1][0] if crow[True] else 0,
                   flatReach=crow[False][-1][0] if crow[False] else 0, post=post)
     ws = [r[4] for r in crow[True]]
